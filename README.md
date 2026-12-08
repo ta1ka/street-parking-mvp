@@ -40,6 +40,16 @@ npm run build && npm run preview &   # 別ターミナルでも可
 npm run test:e2e                     # スマホ幅(390x844)で主要フローと異常系を確認
 ```
 
+## GitHub Pages で公開する（友達に試してもらう）
+
+`.github/workflows/pages.yml` で、`main` に push するたびに `dist/` をビルドしてデプロイします（`vite.config.ts` は `base: './'` なのでサブパスでも動きます）。
+
+1. リポジトリを **Public** にします（無料プランの GitHub Pages は公開リポジトリのみ対応）
+2. Settings → Pages → Build and deployment の Source を **GitHub Actions** にします
+3. Actions の「Deploy to GitHub Pages」が成功すると、`https://<ユーザー名>.github.io/<リポジトリ名>/` で開けます（HTTPSなのでスマホの位置情報も使えます）
+
+公開URLを開くとリポジトリの中身（コード・取り込んだ公式データ）も誰でも見られる状態になります。
+
 ## 画面でできること
 
 1. **現在地から探す**: 今の時間帯に案内上利用できそうな区間を、区間の線までの最短直線距離（「直線約○m」）で近い順に出します。初期の範囲は半径1kmで、500m・3kmに変えられます。
