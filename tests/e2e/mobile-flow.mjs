@@ -1,0 +1,135 @@
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+const SHOTS = process.env.SHOTS_DIR ?? 'tests/e2e/screenshots';
+fs.mkdirSync(SHOTS, { recursive: true });
+const BASE = process.env.BASE_URL ?? 'http://localhost:4173/';
+const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const results = [];
+const check = (name, cond, extra = '') => { results.push(`${cond ? 'PASS' : 'FAIL'} ${name} ${extra}`); };
+async function ctx(opts = {}) {
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ja-JP', ...opts });
+  const p = await c.newPage();
+  const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  p.on('console', m => { if (m.type() === 'error' && !/cyberjapandata|Failed to load resource|ERR_/.test(m.text())) errors.push(m.text()); });
+  return { c, p, errors };
+}
+// 1) 現在地 → 最寄り → 満車だった → 次 → 取り消し
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671, accuracy: 25 }, permissions: ['geolocation'] });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/01-start.png` });
+  await p.click('#btn-locate');
+  await p.waitForSelector('.card.selected');
+  await p.waitForTimeout(800);
+  const firstId = await p.getAttribute('.card.selected', 'data-id');
+  const firstDist = await p.textContent('.card.selected .dist');
+  check('現在地取得後に最寄りカード', !!firstId, `No.${firstId} ${firstDist}`);
+  check('距離は直線約表記', /直線約/.test(firstDist));
+  check('満空不明の表示', (await p.textContent('.card.selected')).includes('満空不明'));
+  const compact = await p.$$('.card.compact');
+  check('次点カードも表示', compact.length >= 2, `次点${compact.length}件`);
+  await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/02-nearest.png` });
+  await p.click(`[data-full="${firstId}"]`);
+  await p.waitForSelector('.banner');
+  await p.waitForTimeout(800);
+  const nextId = await p.getAttribute('.card.selected', 'data-id');
+  check('満車だった → 次の区間を選択', nextId && nextId !== firstId, `No.${firstId} → No.${nextId}`);
+  check('満車後に外部リンクが同じ画面', (await p.$$('.ext.highlight a')).length === 3);
+  const ppp = await p.getAttribute('.ext.highlight a', 'href');
+  check('PPPark!リンクに検索地点', ppp === 'https://pppark.com/search/?@35.671700,139.767100', ppp);
+  check('取り消しボタン表示', await p.isVisible('.banner [data-undo]'));
+  await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/03-after-full.png` });
+  await p.click('.banner [data-undo]');
+  await p.waitForTimeout(500);
+  check('取り消しで元の区間に戻る', (await p.getAttribute('.card.selected', 'data-id')) === firstId);
+  check('バナーが消える', !(await p.$('.banner')));
+  await p.click(`[data-full="${firstId}"]`); await p.waitForTimeout(200);
+  const n2 = await p.getAttribute('.card.selected', 'data-id');
+  await p.click(`[data-full="${n2}"]`); await p.waitForTimeout(200);
+  check('2件外すと「全て戻す」', (await p.textContent('.banner')).includes('外した2件'));
+  await p.click('.banner [data-restore]'); await p.waitForTimeout(300);
+  check('全て戻すと最寄りに戻る', (await p.getAttribute('.card.selected', 'data-id')) === firstId);
+  const tapId = await p.getAttribute('.card.compact', 'data-select');
+  await p.click('.card.compact'); await p.waitForTimeout(300);
+  check('次点カードをタップで選択', (await p.getAttribute('.card.selected', 'data-id')) === tapId);
+  await p.click('#btn-info'); await p.waitForTimeout(200);
+  const info = await p.textContent('#info-body');
+  check('出典・ライセンス・更新日の表示', info.includes('CC BY 4.0') && info.includes('2026-04-01') && info.includes('加工内容'));
+  await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/04-info.png` });
+  check('地図キャンバス生成', !!(await p.$('.maplibregl-canvas')));
+  check('JSエラーなし', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
+// 2) 位置情報拒否 → タップで指定
+{
+  const { c, p, errors } = await ctx({ permissions: [] });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  await p.click('#btn-locate');
+  await p.waitForSelector('#notice:not([hidden])');
+  const t = await p.textContent('#notice');
+  check('拒否時のメッセージ', /許可されていません|取得できません/.test(t), t.slice(0, 40));
+  check('拒否後は指定モード', (await p.getAttribute('#btn-pick', 'aria-pressed')) === 'true');
+  await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/05-denied.png` });
+  const box = await (await p.$('#map')).boundingBox();
+  await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await p.waitForSelector('.card.selected, .empty');
+  check('タップ地点で検索', (await p.textContent('#statusline')).includes('指定した地点'));
+  check('JSエラーなし(拒否)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
+// 3) 時間外（深夜）
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671 }, permissions: ['geolocation'] });
+  await p.goto(BASE + '?at=2026-12-08T23:30');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.empty');
+  const t = await p.textContent('.empty');
+  check('深夜は候補なし表示', t.includes('区間がありません') && t.includes('時間外'));
+  check('深夜でも外部リンク', (await p.$$('.ext a')).length === 3);
+  await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/06-night.png` });
+  await p.click('[data-closed]'); await p.waitForTimeout(300);
+  const badge = await p.textContent('.card.selected .badge');
+  check('時間外も表示 → 「利用時間外」バッジ', badge.includes('利用時間外'), badge);
+  check('時間外を無料と表示しない', !(await p.textContent('#content')).includes('無料で駐車可'));
+  await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/07-night-closed.png` });
+  check('JSエラーなし(深夜)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
+// 4) 祝日データ範囲外
+{
+  const { c, p } = await ctx({ geolocation: { latitude: 35.672987, longitude: 139.762199 }, permissions: ['geolocation'] });
+  await p.goto(BASE + '?at=2028-03-01T10:00');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.card.selected, .empty');
+  check('祝日範囲外は「要確認」', (await p.textContent('#content')).includes('要確認'));
+  await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/08-unknown.png` });
+  await c.close();
+}
+// 5) 都外（候補なし）
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 34.69, longitude: 135.5 }, permissions: ['geolocation'] });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.empty');
+  check('都外は都内限定の説明', (await p.textContent('.empty')).includes('東京都内'));
+  await p.click('[data-radius="3000"]'); await p.waitForTimeout(300);
+  check('範囲拡大後も壊れない', !!(await p.$('.empty')));
+  await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/09-outside.png` });
+  check('JSエラーなし(都外)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
+// 6) データ欠損
+{
+  const { c, p } = await ctx();
+  await p.route('**/data/segments.geojson', r => r.fulfill({ status: 404, body: '' }));
+  await p.goto(BASE);
+  await p.waitForSelector('#notice:not([hidden])');
+  check('データ欠損時のメッセージ', (await p.textContent('#notice')).includes('読み込めませんでした'));
+  await c.close();
+}
+await browser.close();
+console.log(results.join('\n'));
+console.log(results.filter(r => r.startsWith('FAIL')).length ? 'SOME FAILED' : 'ALL PASS');

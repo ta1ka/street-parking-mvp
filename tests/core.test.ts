@@ -1,0 +1,109 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import { evaluate } from '../src/rules';
+import { toJst, parseJstLocal } from '../src/time';
+import { distanceToLines, formatDistance, haversine } from '../src/geo';
+import { search } from '../src/search';
+import { normalizeAvailability } from '../src/private-parking/normalize';
+import { privateParkingLinks } from '../src/private-parking/links';
+import type { HolidayData, SegmentFeature, SegmentProps } from '../src/types';
+
+const hol: HolidayData = { dates: ['2026-11-23', '2027-01-11'], coverage: { from: '2024-01-01', to: '2027-12-31' } };
+const base: SegmentProps = { id: 1, hoursText: '09:00-19:00', hours: [540, 1140], limitMin: 60, feeYen: 300, r1Text: '日曜・休日を除く', r1: 'SUN_HOL', r2Text: '１月１日〜３日を除く', r2: 'JAN1_3', kind: 'パーキング・メーター', car: true, cargo: false, moto: false, permitOnly: false };
+const at = (s: string) => toJst(parseJstLocal(s)!);
+
+describe('利用条件の判定（日本時間）', () => {
+  it('平日の時間内は「案内上の利用時間内」', () => {
+    const e = evaluate(base, at('2026-12-08T10:00'), hol); // 火曜
+    expect(e.status).toBe('open');
+    expect(e.minutesLeft).toBe(540);
+  });
+  it('時間外は closed_time（無料扱いにしない）', () => {
+    expect(evaluate(base, at('2026-12-08T08:59'), hol).status).toBe('closed_time');
+    expect(evaluate(base, at('2026-12-08T19:00'), hol).status).toBe('closed_time');
+  });
+  it('終了間際は制限時間より短い旨を出す', () => {
+    const e = evaluate(base, at('2026-12-08T18:30'), hol);
+    expect(e.status).toBe('open');
+    expect(e.detail).toContain('30分');
+  });
+  it('日曜・祝日・正月三が日', () => {
+    expect(evaluate(base, at('2026-12-06T10:00'), hol).status).toBe('closed_day'); // 日曜
+    expect(evaluate(base, at('2026-11-23T10:00'), hol).status).toBe('closed_day'); // 勤労感謝の日
+    expect(evaluate(base, at('2027-01-02T10:00'), hol).status).toBe('closed_day');
+    expect(evaluate({ ...base, r1: 'NONE', r1Text: null }, at('2026-12-06T10:00'), hol).status).toBe('open');
+  });
+  it('土曜を除く区間', () => {
+    expect(evaluate({ ...base, r1: 'SAT_SUN_HOL' }, at('2026-12-05T10:00'), hol).status).toBe('closed_day');
+    expect(evaluate(base, at('2026-12-05T10:00'), hol).status).toBe('open');
+  });
+  it('祝日データ範囲外・未知の条件・時間欠損は「要確認」', () => {
+    expect(evaluate(base, at('2028-03-01T10:00'), hol).status).toBe('unknown');
+    expect(evaluate({ ...base, r1: 'NONE' }, at('2028-03-01T10:00'), hol).status).toBe('open'); // 休日条件なしなら判定可
+    expect(evaluate({ ...base, r1: 'UNKNOWN', r1Text: '平日のみ' }, at('2026-12-08T10:00'), hol).status).toBe('unknown');
+    expect(evaluate({ ...base, hours: null, hoursText: null }, at('2026-12-08T10:00'), hol).status).toBe('unknown');
+  });
+  it('UTCで日付が変わる境界でも日本時間で判定', () => {
+    // 2026-12-07T15:30Z = 12/8(火) 0:30 JST
+    const j = toJst(new Date('2026-12-07T15:30:00Z'));
+    expect(j.iso).toBe('2026-12-08');
+    expect(j.dow).toBe(2);
+  });
+});
+
+describe('距離', () => {
+  it('線分への最短距離（代表点ではない）', () => {
+    const line: [number, number][] = [[139.7600, 35.6800], [139.7700, 35.6800]]; // 東西に約900m
+    const p: [number, number] = [139.7650, 35.6809]; // 中央の約100m北
+    const { distanceM, nearest } = distanceToLines(p, [line]);
+    expect(distanceM).toBeGreaterThan(95);
+    expect(distanceM).toBeLessThan(105);
+    expect(nearest[0]).toBeCloseTo(139.765, 5);
+    expect(Math.abs(distanceM - haversine(p, nearest))).toBeLessThan(0.5);
+  });
+  it('表示は「直線約」', () => {
+    expect(formatDistance(123)).toBe('直線約120m');
+    expect(formatDistance(1530)).toBe('直線約1.5km');
+  });
+});
+
+describe('検索（実データ）', () => {
+  const fc = JSON.parse(fs.readFileSync('public/data/segments.geojson', 'utf8')) as { features: SegmentFeature[] };
+  const holidays = JSON.parse(fs.readFileSync('public/data/holidays.json', 'utf8')) as HolidayData;
+  const ginza: [number, number] = [139.7671, 35.6717];
+  it('近い順に並び、除外した区間は出ない', () => {
+    const now = at('2026-12-08T10:00');
+    const r1 = search(fc.features, { point: ginza, now, holidays, excluded: new Set(), radiusM: 1000, includeClosed: false, vehicle: 'car' });
+    expect(r1.candidates.length).toBeGreaterThan(3);
+    for (let i = 1; i < r1.candidates.length; i++) expect(r1.candidates[i].distanceM).toBeGreaterThanOrEqual(r1.candidates[i - 1].distanceM);
+    const first = r1.candidates[0].feature.id;
+    const r2 = search(fc.features, { point: ginza, now, holidays, excluded: new Set([first]), radiusM: 1000, includeClosed: false, vehicle: 'car' });
+    expect(r2.candidates.some(c => c.feature.id === first)).toBe(false);
+    expect(r2.candidates[0].feature.id).toBe(r1.candidates[1].feature.id);
+  });
+  it('深夜は時間外として隠れ、都外では候補なし', () => {
+    const night = search(fc.features, { point: ginza, now: at('2026-12-08T23:30'), holidays, excluded: new Set(), radiusM: 1000, includeClosed: false, vehicle: 'car' });
+    expect(night.candidates.length).toBe(0);
+    expect(night.hiddenClosed).toBeGreaterThan(0);
+    const osaka = search(fc.features, { point: [135.5, 34.69], now: at('2026-12-08T10:00'), holidays, excluded: new Set(), radiusM: 3000, includeClosed: true, vehicle: 'car' });
+    expect(osaka.candidates.length).toBe(0);
+  });
+});
+
+describe('民間駐車場の満空（将来のAPI用）', () => {
+  const now = new Date('2026-12-08T01:00:00Z');
+  it('新しい情報だけ空車/満車として扱う', () => {
+    expect(normalizeAvailability('vacant', '2026-12-08T00:55:00Z', now)).toBe('vacant');
+    expect(normalizeAvailability('full', '2026-12-08T00:55:00Z', now)).toBe('full');
+  });
+  it('古い・時刻なし・想定外の値は「不明」', () => {
+    expect(normalizeAvailability('vacant', '2026-12-08T00:30:00Z', now)).toBe('unknown');
+    expect(normalizeAvailability('vacant', null, now)).toBe('unknown');
+    expect(normalizeAvailability('maybe', '2026-12-08T00:59:00Z', now)).toBe('unknown');
+  });
+  it('外部リンクに検索地点を渡す', () => {
+    const l = privateParkingLinks([139.7671, 35.6717]);
+    expect(l[0].url).toBe('https://pppark.com/search/?@35.671700,139.767100');
+    expect(l[1].url).toContain('sll=35.671700,139.767100');
+  });
+});

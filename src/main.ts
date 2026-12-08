@@ -1,0 +1,520 @@
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre v6 はワーカーを別ファイルで読み込む。バンドル後もURLが解決できるよう明示する
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import './style.css';
+import type { DataMeta, HolidayData, LngLat, SegmentFeature } from './types';
+import { formatDistance } from './geo';
+import { search, type Candidate, type Vehicle } from './search';
+import { evaluate } from './rules';
+import { fmtJst, parseJstLocal, toJst } from './time';
+import { openPointLink, privateParkingLinks } from './private-parking/links';
+import { createProvider } from './private-parking/providers';
+import { AVAILABILITY_LABEL } from './private-parking/normalize';
+import type { ProviderResult } from './private-parking/types';
+
+// ---------------------------------------------------------------- 状態
+// 位置情報は画面表示のためにメモリ上だけで使い、保存・送信しない。
+type PointSource = 'gps' | 'center' | 'tap';
+const state = {
+  features: [] as SegmentFeature[],
+  meta: null as DataMeta | null,
+  holidays: { dates: [], coverage: null } as HolidayData,
+  point: null as LngLat | null,
+  pointSource: null as PointSource | null,
+  accuracyM: null as number | null,
+  excluded: [] as number[],          // 「満車だった」で外した区間（今回の検索のみ・取り消し可）
+  lastFull: null as number | null,   // 直近に外した区間（バナー表示用）
+  selectedId: null as number | null,
+  radiusM: 1000,
+  includeClosed: false,
+  vehicle: 'car' as Vehicle,
+  pickMode: false,
+  candidates: [] as Candidate[],
+  hiddenClosed: 0,
+  nearestAnyM: Infinity,
+  privateResult: { status: 'disabled' } as ProviderResult,
+};
+const atParam = new URLSearchParams(location.search).get('at');
+const fixedNow = parseJstLocal(atParam); // テスト・下見用に判定時刻を固定（?at=2026-12-08T10:00 日本時間）
+const nowDate = () => fixedNow ?? new Date();
+const provider = createProvider();
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+// ---------------------------------------------------------------- 地図
+// 背景地図: 国土地理院「地理院タイル（淡色地図）」。利用規約に従い出典を表示。登録・APIキー不要。
+maplibregl.setWorkerUrl(workerUrl);
+const map = new maplibregl.Map({
+  container: 'map',
+  style: {
+    version: 8,
+    sources: {
+      gsi: {
+        type: 'raster',
+        tiles: ['https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png'],
+        tileSize: 256, minzoom: 2, maxzoom: 18,
+        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a> ｜ 駐車区間: <a href="https://parking-meter.jp/download" target="_blank" rel="noopener">警視庁</a>（CC BY 4.0, 加工あり）',
+      },
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': '#eef1f4' } },
+      { id: 'gsi', type: 'raster', source: 'gsi' },
+    ],
+  },
+  center: [139.7671, 35.6812],
+  zoom: 12,
+  attributionControl: { compact: true },
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+
+const EMPTY_FC = { type: 'FeatureCollection' as const, features: [] as never[] };
+let mapReady = false;
+
+map.on('load', () => {
+  map.addSource('segments', { type: 'geojson', data: EMPTY_FC });
+  map.addSource('point', { type: 'geojson', data: EMPTY_FC });
+  map.addSource('nearest', { type: 'geojson', data: EMPTY_FC });
+  const w = (base: number) => ['interpolate', ['linear'], ['zoom'], 11, base * 0.5, 15, base, 18, base * 1.5] as unknown as number;
+  map.addLayer({ id: 'seg-selected', type: 'line', source: 'segments', filter: ['==', ['get', 'selected'], true],
+    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b5cad', 'line-width': w(12), 'line-opacity': 0.35 } });
+  map.addLayer({ id: 'seg-line', type: 'line', source: 'segments',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: {
+      'line-color': ['match', ['get', 'status'], 'open', '#1a7f37', 'unknown', '#d97706', 'excluded', '#9ca3af', '#7c8796'],
+      'line-width': w(5),
+      'line-opacity': ['match', ['get', 'status'], 'excluded', 0.5, 'closed_time', 0.6, 'closed_day', 0.6, 1],
+    } });
+  map.addLayer({ id: 'seg-hit', type: 'line', source: 'segments', paint: { 'line-color': '#000', 'line-width': 22, 'line-opacity': 0 } });
+  map.addLayer({ id: 'nearest', type: 'circle', source: 'nearest',
+    paint: { 'circle-radius': 6, 'circle-color': '#fff', 'circle-stroke-color': '#0b5cad', 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'point', type: 'circle', source: 'point',
+    paint: { 'circle-radius': 9, 'circle-color': '#e11d48', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+
+  map.on('click', 'seg-hit', (e: maplibregl.MapLayerMouseEvent) => {
+    if (state.pickMode) return;
+    const id = Number(e.features?.[0]?.properties?.id);
+    if (Number.isFinite(id)) selectSegment(id, { fly: false, fromMap: true });
+  });
+  map.on('mouseenter', 'seg-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'seg-hit', () => { map.getCanvas().style.cursor = ''; });
+  mapReady = true;
+  updateMap();
+});
+// 背景タイルが取得できなくても区間の線と候補一覧は使えるようにする
+map.on('error', (e: maplibregl.ErrorEvent) => console.warn('map error', e.error?.message));
+
+map.on('click', (e: maplibregl.MapMouseEvent) => {
+  if (!state.pickMode) return;
+  setPoint([e.lngLat.lng, e.lngLat.lat], 'tap');
+  setPickMode(false);
+});
+
+// ---------------------------------------------------------------- データ読み込み
+async function loadData() {
+  try {
+    const [seg, meta, hol] = await Promise.all([
+      fetch('data/segments.geojson').then(r => { if (!r.ok) throw new Error(`segments ${r.status}`); return r.json(); }),
+      fetch('data/meta.json').then(r => { if (!r.ok) throw new Error(`meta ${r.status}`); return r.json(); }),
+      fetch('data/holidays.json').then(r => (r.ok ? r.json() : { dates: [], coverage: null })),
+    ]);
+    state.features = seg.features;
+    state.meta = meta;
+    state.holidays = hol;
+  } catch (e) {
+    showNotice(`区間データを読み込めませんでした（${esc((e as Error).message)}）。README の「公式データの更新」で public/data/ を生成してください。`, true);
+  }
+  render();
+  updateMap();
+}
+
+// ---------------------------------------------------------------- 検索
+function recompute() {
+  if (!state.point) { state.candidates = []; return; }
+  const now = toJst(nowDate());
+  const r = search(state.features, {
+    point: state.point, now, holidays: state.holidays, excluded: new Set(state.excluded),
+    radiusM: state.radiusM, includeClosed: state.includeClosed, vehicle: state.vehicle,
+  });
+  state.candidates = r.candidates;
+  state.hiddenClosed = r.hiddenClosed;
+  if (!state.candidates.length) {
+    // 「近隣に無い」の説明用に、全区間での最寄り距離だけ求める
+    const all = search(state.features, { point: state.point, now, holidays: state.holidays, excluded: new Set(), radiusM: Infinity, includeClosed: true, vehicle: state.vehicle });
+    state.nearestAnyM = all.candidates[0]?.distanceM ?? Infinity;
+  }
+  if (state.selectedId == null || !state.candidates.some(c => c.feature.id === state.selectedId)) {
+    state.selectedId = state.candidates[0]?.feature.id ?? null;
+  }
+}
+
+let privateAbort: AbortController | null = null;
+async function refreshPrivate() {
+  privateAbort?.abort();
+  if (!state.point) return;
+  privateAbort = new AbortController();
+  state.privateResult = await provider.search(state.point, 800, privateAbort.signal);
+  render();
+}
+
+function setPoint(p: LngLat, src: PointSource, accuracyM: number | null = null) {
+  state.point = p;
+  state.pointSource = src;
+  state.accuracyM = accuracyM;
+  state.excluded = [];       // 検索地点を変えたら「今回の検索」をリセット
+  state.lastFull = null;
+  state.selectedId = null;
+  state.radiusM = 1000;
+  hideNotice();
+  recompute();
+  render();
+  updateMap();
+  fitToResults();
+  void refreshPrivate();
+}
+
+function selectSegment(id: number, o: { fly?: boolean; fromMap?: boolean } = {}) {
+  state.selectedId = id;
+  if (o.fromMap && !state.candidates.some(c => c.feature.id === id)) {
+    // 候補外（時間外・範囲外など）の区間を地図から選んだ場合も詳細を表示する
+    showOutsideCard(id);
+  }
+  render();
+  updateMap();
+  if (o.fly !== false) flyToSelected();
+  document.querySelector('.card.selected')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+// ---------------------------------------------------------------- 「満車だった」
+function markFull(id: number) {
+  state.excluded.push(id);
+  state.lastFull = id;
+  state.selectedId = null; // 次の最寄りを自動選択
+  outsideCardId = null;
+  recompute();
+  render();
+  updateMap();
+  fitToResults();
+  $('sheet').scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function undoFull() {
+  const id = state.excluded.pop();
+  if (id == null) return;
+  state.lastFull = state.excluded.at(-1) ?? null;
+  state.selectedId = id;
+  recompute();
+  render();
+  updateMap();
+  flyToSelected();
+  hideToast();
+}
+
+function restoreAll() {
+  state.excluded = [];
+  state.lastFull = null;
+  state.selectedId = null;
+  recompute(); render(); updateMap(); fitToResults();
+}
+
+// ---------------------------------------------------------------- 現在地
+function locate() {
+  if (!('geolocation' in navigator)) {
+    showNotice('この端末・ブラウザでは位置情報を利用できません。「タップで指定」または「地図の中心で探す」で検索地点を指定してください。', true);
+    return;
+  }
+  if (!window.isSecureContext) {
+    showNotice('位置情報は HTTPS（または localhost）でのみ使えます。「タップで指定」で地点を指定するか、README の HTTPS 起動方法を参照してください。', true);
+    return;
+  }
+  const btn = $<HTMLButtonElement>('btn-locate');
+  btn.disabled = true; btn.textContent = '取得中…';
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      btn.disabled = false; btn.textContent = '📍 現在地から探す';
+      setPoint([pos.coords.longitude, pos.coords.latitude], 'gps', pos.coords.accuracy);
+    },
+    err => {
+      btn.disabled = false; btn.textContent = '📍 現在地から探す';
+      const msg = err.code === err.PERMISSION_DENIED ? '位置情報の利用が許可されていません。'
+        : err.code === err.TIMEOUT ? '位置情報の取得がタイムアウトしました。'
+        : '現在地を取得できませんでした。';
+      showNotice(`${msg}地図を動かして「地図の中心で探す」か、「タップで指定」で検索地点を指定してください。`, true);
+      setPickMode(true);
+    },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
+  );
+}
+
+function setPickMode(on: boolean) {
+  state.pickMode = on;
+  const b = $('btn-pick');
+  b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? '地図をタップ…' : 'タップで指定';
+  map.getCanvas().style.cursor = on ? 'crosshair' : '';
+}
+
+// ---------------------------------------------------------------- 地図更新
+function updateMap() {
+  if (!mapReady) return;
+  const now = toJst(nowDate());
+  const rank = new Map(state.candidates.slice(0, 9).map((c, i) => [c.feature.id, i + 1]));
+  const excluded = new Set(state.excluded);
+  const fc = {
+    type: 'FeatureCollection' as const,
+    features: state.features.map(f => ({
+      type: 'Feature' as const,
+      geometry: f.geometry,
+      properties: {
+        id: f.id,
+        status: excluded.has(f.id) ? 'excluded' : evaluate(f.properties, now, state.holidays).status,
+        selected: f.id === state.selectedId,
+        rank: rank.get(f.id) ?? 0,
+      },
+    })),
+  };
+  (map.getSource('segments') as maplibregl.GeoJSONSource).setData(fc);
+  (map.getSource('point') as maplibregl.GeoJSONSource).setData(state.point
+    ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: state.point }, properties: {} }] }
+    : EMPTY_FC);
+  const sel = state.candidates.find(c => c.feature.id === state.selectedId);
+  (map.getSource('nearest') as maplibregl.GeoJSONSource).setData(sel
+    ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: sel.nearest }, properties: {} }] }
+    : EMPTY_FC);
+}
+
+function boundsOf(coords: LngLat[]): maplibregl.LngLatBounds {
+  const b = new maplibregl.LngLatBounds(coords[0], coords[0]);
+  coords.forEach(c => b.extend(c));
+  return b;
+}
+const fitPadding = () => ({ top: 30, bottom: 30, left: 30, right: 30 });
+
+function fitToResults() {
+  if (!state.point) return;
+  const coords: LngLat[] = [state.point];
+  state.candidates.slice(0, 3).forEach(c => coords.push(...c.feature.geometry.coordinates.flat()));
+  map.fitBounds(boundsOf(coords), { padding: fitPadding(), maxZoom: 16.5, duration: 600 });
+}
+
+function flyToSelected() {
+  const f = state.features.find(x => x.id === state.selectedId);
+  if (!f) return;
+  const coords = f.geometry.coordinates.flat();
+  if (state.point) coords.push(state.point);
+  map.fitBounds(boundsOf(coords), { padding: fitPadding(), maxZoom: 18, duration: 600 });
+}
+
+// ---------------------------------------------------------------- 描画
+let outsideCardId: number | null = null;
+function showOutsideCard(id: number) { outsideCardId = id; }
+
+const yen = (v: number | null) => (v == null ? '不明（標識で確認）' : `${v.toLocaleString()}円`);
+const min = (v: number | null) => (v == null ? '不明（標識で確認）' : `${v}分`);
+function closedDaysText(f: SegmentFeature) {
+  const p = f.properties;
+  const parts: string[] = [];
+  if (p.r1 === 'SUN_HOL') parts.push('日曜・休日');
+  else if (p.r1 === 'SAT_SUN_HOL') parts.push('土・日曜・休日');
+  else if (p.r1 === 'UNKNOWN') parts.push(`要確認（${p.r1Text}）`);
+  if (p.r2 === 'JAN1_3') parts.push('1月1日〜3日');
+  else if (p.r2 === 'UNKNOWN') parts.push(`要確認（${p.r2Text}）`);
+  return parts.length ? parts.join('、') : 'データ上の記載なし';
+}
+
+function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, selected: boolean, afterFull = false): string {
+  const p = f.properties;
+  const ev = c?.evaluation ?? evaluate(p, toJst(nowDate()), state.holidays);
+  const rankLabel = idx === 0 ? `<span class="rank">${afterFull ? '次の候補' : '最寄り'}</span>` : idx != null ? `<span class="rank next">${idx + 1}番目</span>` : '<span class="rank next">候補外</span>';
+  const dist = c ? formatDistance(c.distanceM) : '';
+  if (!selected) {
+    return `<div class="card compact" data-select="${f.id}" role="button" tabindex="0" aria-label="No.${f.id}を選択">
+      ${rankLabel}<div class="grow"><b>${esc(dist)}</b> ・ No.${f.id} ${esc(p.kind ?? '')}<br>
+      <span class="badge ${ev.status}">${esc(ev.label)}</span> <span class="detail">${yen(p.feeYen)}/${min(p.limitMin)}</span></div><span aria-hidden="true">›</span></div>`;
+  }
+  const extras = [
+    p.cargo ? '<span class="badge occ">貨物車用の枠あり</span>' : '',
+    p.permitOnly ? '<span class="badge occ">標章車専用の枠あり</span>' : '',
+    p.moto ? '<span class="badge occ">二輪車可</span>' : '',
+    p.car === false ? '<span class="badge occ">普通車は対象外</span>' : '',
+  ].join('');
+  const nearest = c?.nearest ?? f.geometry.coordinates[0][0];
+  return `<article class="card selected" data-id="${f.id}">
+    <h2>${rankLabel}<span class="dist">${esc(dist)}</span><span class="badge ${ev.status}">${esc(ev.label)}</span><span class="badge occ">満空不明</span></h2>
+    <p class="detail">${esc(ev.detail)}</p>
+    <dl class="facts">
+      <dt>手数料</dt><dd>${yen(p.feeYen)}</dd>
+      <dt>最大</dt><dd>${min(p.limitMin)}（延長不可）</dd>
+      <dt>利用時間帯</dt><dd>${esc(p.hoursText ?? '不明（標識で確認）')}</dd>
+      <dt>休止日</dt><dd>${esc(closedDaysText(f))}</dd>
+      <dt>区間</dt><dd>No.${f.id} ${esc(p.kind ?? '種別不明')}</dd>
+    </dl>
+    ${extras ? `<div class="extras">${extras}</div>` : ''}
+    <div class="btnrow">
+      <button class="danger" data-full="${f.id}">満車だった</button>
+      <button data-fly="${f.id}" class="sm">地図で見る</button>
+      <a href="${openPointLink(nearest)}" target="_blank" rel="noopener" class="sm">地図アプリ</a>
+    </div>
+    <p class="fine">線は公式データの区間です。地図アプリで開く点は区間上の目安で、1台分の枠の位置ではありません。工事休止は反映していません（<a href="${esc(state.meta?.source.suspensionPage ?? '#')}" target="_blank" rel="noopener">工事休止情報</a>）。必ず現地の標識・路面表示を確認してください。</p>
+  </article>`;
+}
+
+function externalHtml(highlight: boolean): string {
+  if (!state.point) return '';
+  const links = privateParkingLinks(state.point).map(l =>
+    `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}<small>${esc(l.sub)}</small></a>`).join('');
+  const r = state.privateResult;
+  let inApp = '';
+  if (r.status === 'ok') {
+    inApp = r.lots.length ? `<ul>${r.lots.map(l => `<li>${esc(l.name)}：${AVAILABILITY_LABEL[l.availability]}${l.priceText ? ` ・ ${esc(l.priceText)}` : ''}<br><small>情報元 ${esc(l.source)} / 更新 ${esc(l.updatedAt ?? '不明')}</small></li>`).join('')}</ul>` : '<p class="fine">連携先に周辺の駐車場はありませんでした。</p>';
+  } else if (r.status === 'error') {
+    inApp = `<p class="fine">民間駐車場情報を取得できませんでした（${esc(r.message)}）。下の外部サイトで確認してください。</p>`;
+  }
+  return `<section class="ext ${highlight ? 'highlight' : ''}">
+    <h3>周辺のコインパーキング（外部サイト）</h3>
+    ${inApp}
+    ${links}
+    <p class="fine">空き・料金は外部サイトで確認してください。このアプリは民間駐車場の満空・料金を表示していません。地点（検索地点）だけをリンクで渡します。</p>
+  </section>`;
+}
+
+function render() {
+  const now = toJst(nowDate());
+  const srcLabel = { gps: `現在地${state.accuracyM ? `（誤差約${Math.round(state.accuracyM)}m）` : ''}`, center: '地図の中心', tap: '指定した地点' };
+  $('statusline').innerHTML = [
+    `<span class="${fixedNow ? 'override' : ''}">判定時刻 ${fmtJst(now)} 日本時間${fixedNow ? '（指定）' : ''}</span>`,
+    state.point ? `<span>検索地点: ${srcLabel[state.pointSource!]}</span>` : '',
+    state.meta?.dataset === 'demo' ? '<span class="override">デモデータ</span>' : '',
+  ].join('');
+
+  const content = $('content');
+  if (!state.features.length) { content.innerHTML = ''; return; }
+  if (!state.point) {
+    content.innerHTML = `<div class="intro">
+      <p><b>「現在地から探す」</b>で、今の時間帯に利用できそうな路上の時間制限駐車区間（パーキング・メーター／チケット）を近い順に表示します。</p>
+      <p>目的地の近くで探すときは、地図を動かして<b>「地図の中心で探す」</b>か、<b>「タップで指定」</b>を使ってください。</p>
+      <p class="fine">位置情報はボタンを押したときだけ取得し、保存・送信しません。データ: 警視庁オープンデータ（${esc(state.meta?.source.sourceUpdated ?? '更新日不明')}更新）。</p>
+    </div>`;
+    return;
+  }
+
+  const parts: string[] = [];
+  const justMarked = state.lastFull != null && state.excluded.length > 0;
+  if (justMarked) {
+    parts.push(`<div class="banner"><div class="bannerrow"><span><b>No.${state.lastFull} を外しました。</b>${state.candidates.length ? '次の候補です' : ''}<br><small>この端末の今回の検索だけに反映（他の人には表示されません）</small></span>
+      <button data-undo>取り消す</button></div>${state.excluded.length > 1 ? `<button data-restore class="linkish">外した${state.excluded.length}件を全て戻す</button>` : ''}</div>`);
+  }
+
+  // 地図から候補外の区間を選んだとき
+  if (outsideCardId != null && state.selectedId === outsideCardId && !state.candidates.some(c => c.feature.id === outsideCardId)) {
+    const f = state.features.find(x => x.id === outsideCardId);
+    if (f) parts.push(cardHtml(null, f, null, true));
+  }
+
+  const sel = state.candidates.findIndex(c => c.feature.id === state.selectedId);
+  if (state.candidates.length) {
+    // 満車直後は、次の候補カードのすぐ下に外部リンクを出す（調べ直し不要にする）
+    const top = state.candidates.slice(0, 6);
+    top.forEach((c, i) => {
+      parts.push(cardHtml(c, c.feature, i, i === sel, justMarked));
+      if (justMarked && i === Math.max(0, sel)) parts.push(externalHtml(true));
+    });
+    if (state.candidates.length > 6) parts.push(`<p class="fine">ほか ${state.candidates.length - 6} 区間（半径${state.radiusM / 1000}km以内）。地図上の線からも選べます。</p>`);
+  } else {
+    const far = state.nearestAnyM > 20000;
+    parts.push(`<div class="empty">
+      <b>半径${state.radiusM / 1000}km以内に${state.includeClosed ? '' : '今の時間帯に案内上利用できそうな'}区間がありません。</b>
+      ${state.hiddenClosed ? `<p class="detail">時間外・休止日の区間が ${state.hiddenClosed} 件あります（利用時間外は駐車禁止の場合があります）。</p>` : ''}
+      ${far ? '<p class="detail">このデータは東京都内（警視庁管内）の時間制限駐車区間のみです。</p>' : ''}
+      <div class="btnrow">
+        ${state.radiusM < 3000 ? '<button data-radius="3000">範囲を3kmに広げる</button>' : ''}
+        ${!state.includeClosed && state.hiddenClosed ? '<button data-closed>時間外も表示</button>' : ''}
+      </div></div>`);
+    parts.push(externalHtml(true));
+  }
+  if (state.candidates.length && !justMarked) parts.push(externalHtml(false));
+
+  parts.push(`<div class="toggles">
+    <label><input type="checkbox" data-toggle-closed ${state.includeClosed ? 'checked' : ''}> 時間外・休止日の区間も表示</label>
+    <label>車種 <select data-vehicle><option value="car" ${state.vehicle === 'car' ? 'selected' : ''}>普通車</option><option value="moto" ${state.vehicle === 'moto' ? 'selected' : ''}>二輪車</option></select></label>
+    <label>範囲 <select data-radius-sel>${[500, 1000, 3000].map(r => `<option value="${r}" ${state.radiusM === r ? 'selected' : ''}>${r >= 1000 ? r / 1000 + 'km' : r + 'm'}</option>`).join('')}</select></label>
+    ${state.excluded.length && !justMarked ? `<button data-restore>外した${state.excluded.length}件を戻す</button>` : ''}
+  </div>
+  <p class="fine">「案内上の利用時間内」は公式データ上の条件で、空いているかは分かりません（満空不明）。利用時間外は無料で停められるという意味ではなく、駐車禁止の場合があります。最終的には現地の標識・路面表示に従ってください。</p>`);
+  content.innerHTML = parts.join('');
+}
+
+// ---------------------------------------------------------------- イベント
+$('content').addEventListener('click', e => {
+  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-select],[data-full],[data-fly],[data-undo],[data-restore],[data-radius],[data-closed]');
+  if (!t) return;
+  if (t.dataset.select) { outsideCardId = null; selectSegment(Number(t.dataset.select)); }
+  else if (t.dataset.full) markFull(Number(t.dataset.full));
+  else if (t.dataset.fly) { state.selectedId = Number(t.dataset.fly); updateMap(); flyToSelected(); }
+  else if (t.hasAttribute('data-undo')) undoFull();
+  else if (t.hasAttribute('data-restore')) restoreAll();
+  else if (t.dataset.radius) { state.radiusM = Number(t.dataset.radius); recompute(); render(); updateMap(); fitToResults(); }
+  else if (t.hasAttribute('data-closed')) { state.includeClosed = true; recompute(); render(); updateMap(); fitToResults(); }
+});
+$('content').addEventListener('keydown', e => {
+  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-select]');
+  if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectSegment(Number(t.dataset.select)); }
+});
+$('content').addEventListener('change', e => {
+  const t = e.target as HTMLInputElement;
+  if (t.hasAttribute('data-toggle-closed')) state.includeClosed = t.checked;
+  else if (t.hasAttribute('data-vehicle')) state.vehicle = t.value as Vehicle;
+  else if (t.hasAttribute('data-radius-sel')) state.radiusM = Number(t.value);
+  else return;
+  recompute(); render(); updateMap(); fitToResults();
+});
+$('btn-locate').addEventListener('click', locate);
+$('btn-center').addEventListener('click', () => { const c = map.getCenter(); setPickMode(false); setPoint([c.lng, c.lat], 'center'); });
+$('btn-pick').addEventListener('click', () => setPickMode(!state.pickMode));
+$('btn-info').addEventListener('click', () => { renderInfo(); $<HTMLDialogElement>('info').showModal(); });
+
+// 時刻が進むと判定が変わるので、1分ごとに再判定（判定時刻を固定していない場合）
+if (!fixedNow) setInterval(() => { if (state.point) { recompute(); render(); updateMap(); } }, 60_000);
+
+// ---------------------------------------------------------------- 通知
+function showNotice(html: string, error = false) { const n = $('notice'); n.innerHTML = html; n.hidden = false; n.classList.toggle('error', error); }
+function hideNotice() { $('notice').hidden = true; }
+let toastTimer: number | undefined;
+function showToast(text: string, action: string, onAction: () => void) {
+  const t = $('toast');
+  t.innerHTML = `<span>${esc(text)}</span><button>${esc(action)}</button>`;
+  t.querySelector('button')!.addEventListener('click', onAction, { once: true });
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(hideToast, 8000);
+}
+function hideToast() { $('toast').hidden = true; }
+
+function renderInfo() {
+  const m = state.meta;
+  const s = m?.source;
+  $('info-body').innerHTML = !m || !s ? '<p>データ情報を読み込めていません。</p>' : `
+    <h2>データと注意事項</h2>
+    <h3>出典</h3>
+    <p>${esc(s.publisher)}「${esc(s.name)}」（<a href="${esc(s.downloadPage)}" target="_blank" rel="noopener">ダウンロードページ</a>）<br>
+    ライセンス: <a href="${esc(s.licenseUrl)}" target="_blank" rel="noopener">${esc(s.license)}</a><br>
+    データ更新日（公式ページ表記）: ${esc(s.sourceUpdated ?? '不明')} ／ ファイル内名称: ${esc(s.geojsonName ?? '不明')}<br>
+    取り込み: ${esc(s.fetchedAt ?? '不明')} ／ 変換: ${esc(m.builtAt)}<br>
+    区間数: ${m.counts.segments}（${m.dataset === 'demo' ? '<b>デモデータ</b>' : '公式データ'}）</p>
+    <h3>加工内容</h3><ul>${m.processing.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+    ${m.notes.length ? `<h3>備考</h3><ul>${m.notes.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+    <h3>祝日</h3><p>${esc(m.holidays.source?.name ?? '祝日データなし')}。判定できる範囲: ${esc(m.holidays.coverage ? `${m.holidays.coverage.from}〜${m.holidays.coverage.to}` : 'なし')}。範囲外の日は「要確認」と表示します。</p>
+    <h3>表示の意味</h3><ul>
+      <li>「案内上の利用時間内」は公式データの利用時間・曜日条件を日本時間で判定したものです。空車かどうかは分かりません（満空不明）。</li>
+      <li>利用時間外は駐車禁止の場合があります。「無料で駐車可」ではありません。</li>
+      <li>距離は検索地点から区間の線までの直線距離です。車での所要時間や進入できる道路側は推定していません。</li>
+      <li>工事・イベント等による休止は反映していません（<a href="${esc(s.suspensionPage)}" target="_blank" rel="noopener">工事休止関連情報</a>）。</li>
+      <li>使い方・注意事項は<a href="${esc(s.usagePage)}" target="_blank" rel="noopener">警視庁「使用方法と注意事項」</a>を参照してください。最終的には現地の標識・路面表示に従ってください。</li>
+      <li>「満車だった」はこの端末での今回の検索にだけ反映され、他の利用者には共有されません。</li>
+      <li>位置情報はボタンを押したときだけ取得し、保存・送信しません（外部サイトのリンクを開いた場合は、その検索地点がリンク先に渡ります）。</li>
+    </ul>
+    <h3>背景地図</h3><p><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院 地理院タイル（淡色地図）</a></p>`;
+}
+
+void loadData();

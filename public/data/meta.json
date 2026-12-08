@@ -1,0 +1,53 @@
+{
+  "dataset": "official",
+  "builtAt": "2026-12-08T14:12:12.156Z",
+  "source": {
+    "name": "警視庁 時間制限駐車区間案内地図 オープンデータ",
+    "publisher": "警視庁",
+    "downloadPage": "https://parking-meter.jp/download",
+    "guidePage": "https://www.keishicho.metro.tokyo.lg.jp/kotsu/hairyo/tadashi_pking/index.html",
+    "usagePage": "https://www.keishicho.metro.tokyo.lg.jp/kotsu/hairyo/tadashi_pking/shiyohoho.html",
+    "suspensionPage": "https://www.keishicho.metro.tokyo.lg.jp/kotsu/hairyo/tadashi_pking/kyushi.html",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/deed.ja",
+    "sourceUpdated": "2026-04-01",
+    "geojsonName": "20251001_parkingmeter",
+    "files": [
+      {
+        "file": "parkingmeter.geojson",
+        "sha256": "fba4d99feeb669261827400436a57b87aff5cfb2a1207e550e231bfd7c4243d8"
+      },
+      {
+        "file": "parkingmeter_attr.csv",
+        "sha256": "26a38f1335241e6afa76c9bfe2d64c97d2a9130c27687213040f184a46348b94"
+      }
+    ],
+    "fetchedAt": null
+  },
+  "processing": [
+    "属性CSVとGeoJSONを「識別id」で結合（属性はCSVを正、形状はGeoJSON）",
+    "座標を小数点以下6桁に丸め（約0.1m）",
+    "利用時間・制限時間・手数料・制限事項を正規化。値が欠損・解釈不能なものは推測で埋めず null／要確認",
+    "工事休止情報（PDF）は未反映"
+  ],
+  "counts": {
+    "segments": 752,
+    "csvRows": 752,
+    "unknownRules": 0
+  },
+  "holidays": {
+    "coverage": {
+      "from": "2024-01-01",
+      "to": "2027-12-31"
+    },
+    "source": {
+      "name": "内閣府「国民の祝日について」syukujitsu.csv",
+      "url": "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html",
+      "sha256": "dbbb4f7b14d65b682c4baab1590351b3ebf6351d530cd1c041e6e6d4e60f2876"
+    }
+  },
+  "warnings": [],
+  "notes": [
+    "この版のdata/raw/は開発環境の都合で内蔵ブラウザ経由で取得・再構成したもの（座標は小数6桁丸め、属性CSVは原本と同一内容のUTF-8）。npm run data:update で原本から再生成できます。"
+  ]
+}
