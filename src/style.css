@@ -93,13 +93,13 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
 .planhead { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
 .planfee { font-size:24px; font-weight:800; }
 .planwhen { font-size:12px; color:#475569; }
-.pin { position:relative; display:flex; align-items:center; gap:3px; padding:3px 7px; min-height:0; border-radius:12px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,.35); color:#fff; cursor:pointer; background:#6b7280; white-space:nowrap; }
-.pin::after { content:''; position:absolute; left:50%; bottom:-8px; transform:translateX(-50%); border:6px solid transparent; border-top-color:inherit; border-top:7px solid; border-top-color:var(--pin, #6b7280); border-bottom:0; }
-.pin b { font-size:14px; line-height:1; }
-.pin small { font-size:11px; line-height:1; }
+.pin { width:24px; height:24px; min-height:0; padding:0; border-radius:50%; border:2px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.4); color:#fff; cursor:pointer; background:#6b7280; display:flex; align-items:center; justify-content:center; }
+.pin b { font-size:12px; line-height:1; }
+.pin.sel { width:auto; height:auto; padding:4px 9px; border-radius:14px; gap:6px; white-space:nowrap; z-index:3; outline:none; border-color:#0b5cad; border-width:2px; }
+.pin.sel b { font-size:14px; }
+.pin.sel span { font-size:12px; font-weight:700; }
 .pin.open { background:#d93a2b; --pin:#d93a2b; }
 .pin.partial { background:#e6a000; --pin:#e6a000; }
 .pin.unknown { background:#e07b00; --pin:#e07b00; }
-.pin.sel { outline:3px solid #0b5cad; z-index:2; }
 .pop { font-size:13px; line-height:1.5; }
 .pop b { font-size:15px; }

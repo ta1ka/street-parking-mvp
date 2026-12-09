@@ -298,30 +298,40 @@ const PLAN_BADGE: Record<PlanKind, string> = { ok: 'open', over_limit: 'partial'
 
 // 候補のピン（順位・料金）。タップで吹き出しを出し、カードを選択する
 let pins: maplibregl.Marker[] = [];
-let popup: maplibregl.Popup | null = null;
+function pinPos(c: Candidate): LngLat { return c.nearest; }
 function updatePins() {
   pins.forEach(m => m.remove());
   pins = [];
   state.candidates.slice(0, 10).forEach((c, i) => {
+    const sel = c.feature.id === state.selectedId;
     const el = document.createElement('button');
-    el.className = `pin ${PLAN_BADGE[c.plan.kind]} ${c.feature.id === state.selectedId ? 'sel' : ''}`;
-    el.innerHTML = `<b>${i + 1}位</b><small>${c.feature.properties.feeYen != null ? c.feature.properties.feeYen + '円' : '?'}</small>`;
-    el.setAttribute('aria-label', `${i + 1}位 No.${c.feature.id}`);
+    el.className = `pin ${PLAN_BADGE[c.plan.kind]} ${sel ? 'sel' : ''}`;
+    el.dataset.rank = String(i);
+    // 選択中の1件だけ料金と距離を出し、それ以外は順位の小さな丸にする
+    el.innerHTML = sel
+      ? `<b>${i + 1}</b><span>${esc(c.plan.fee)}・${esc(formatDistance(c.distanceM).replace('直線約', ''))}</span>`
+      : `<b>${i + 1}</b>`;
+    el.setAttribute('aria-label', `${i + 1}位 No.${c.feature.id} ${c.plan.fee}`);
     el.addEventListener('click', ev => {
       ev.stopPropagation();
       selectSegment(c.feature.id, { fly: false });
-      showPopup(c, i);
     });
-    pins.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(midpointOfLines(c.feature.geometry.coordinates)).addTo(map));
+    pins.push(new maplibregl.Marker({ element: el, anchor: sel ? 'bottom' : 'center' }).setLngLat(pinPos(c)).addTo(map));
   });
+  declutterPins();
 }
-function showPopup(c: Candidate, i: number) {
-  popup?.remove();
-  popup = new maplibregl.Popup({ offset: 30, closeButton: false, maxWidth: '260px' })
-    .setLngLat(midpointOfLines(c.feature.geometry.coordinates))
-    .setHTML(`<div class="pop"><b>${i + 1}位 ${esc(c.plan.fee)}</b> <span>${esc(formatDistance(c.distanceM))}</span><br>No.${c.feature.id} ${esc(c.feature.properties.kind ?? '')}<br><span class="badge ${PLAN_BADGE[c.plan.kind]}">${esc(c.plan.headline)}</span></div>`)
-    .addTo(map);
+// 重なったピンは順位の低い方を隠す（選択中は常に表示）
+function declutterPins() {
+  const placed: { x: number; y: number }[] = [];
+  const order = pins.map((m, i) => ({ m, i, sel: m.getElement().classList.contains('sel') })).sort((a, b) => Number(b.sel) - Number(a.sel) || a.i - b.i);
+  for (const { m, sel } of order) {
+    const pt = map.project(m.getLngLat());
+    const clash = placed.some(q => Math.abs(q.x - pt.x) < 26 && Math.abs(q.y - pt.y) < 26);
+    m.getElement().style.visibility = clash && !sel ? 'hidden' : 'visible';
+    if (!clash || sel) placed.push(pt);
+  }
 }
+map.on('zoomend', declutterPins);
 function updateMap() {
   if (!mapReady) return;
   const now = toJst(nowDate());
@@ -358,11 +368,13 @@ function boundsOf(coords: LngLat[]): maplibregl.LngLatBounds {
 }
 const fitPadding = () => ({ top: 30, bottom: 30, left: 30, right: 30 });
 
+// 検索地点の周辺（数百m）に寄せる。区間全体ではなく、上位候補の「区間上の最寄り点」が入る範囲にする
 function fitToResults() {
   if (!state.point) return;
-  const coords: LngLat[] = [state.point];
-  state.candidates.slice(0, 3).forEach(c => coords.push(...c.feature.geometry.coordinates.flat()));
-  map.fitBounds(boundsOf(coords), { padding: fitPadding(), maxZoom: 16.5, duration: 600 });
+  const coords: LngLat[] = [state.point, ...state.candidates.slice(0, 5).map(c => c.nearest)];
+  const cam = map.cameraForBounds(boundsOf(coords), { padding: { top: 50, bottom: 30, left: 40, right: 40 }, maxZoom: 17 });
+  const zoom = Math.max(15, Math.min(17, cam?.zoom ?? 16));
+  map.easeTo({ center: state.point, zoom, duration: 600 });
 }
 
 function flyToSelected() {
@@ -610,7 +622,6 @@ function syncPlanBar() {
   $('plan-now').hidden = state.planStart == null;
 }
 function onPlanChange() {
-  popup?.remove();
   recompute(); render(); updateMap(); syncPlanBar();
 }
 $('plan-start').addEventListener('change', e => {

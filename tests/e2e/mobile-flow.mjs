@@ -34,7 +34,7 @@ async function ctx(opts = {}) {
   check('地図に順位ピン', (await p.$$('.pin')).length >= 3, `${(await p.$$('.pin')).length}個`);
   await p.locator('.pin').nth(1).click().catch(() => {});
   await p.waitForTimeout(300);
-  check('ピンで吹き出し', !!(await p.$('.maplibregl-popup .pop')));
+  check('ピンで選択・料金表示', (await p.textContent('.pin.sel')).includes('円'));
   await p.selectOption('#plan-dur', '90'); await p.waitForTimeout(300);
   check('90分にすると最大時間超過の表示', (await p.textContent('#content')).includes('分は不可'));
   await p.selectOption('#plan-dur', '60'); await p.waitForTimeout(300);
