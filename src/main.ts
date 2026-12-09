@@ -85,11 +85,11 @@ async function loadBaseStyle(): Promise<maplibregl.StyleSpecification> {
     return GSI_STYLE;
   }
 }
-const baseStyle = await loadBaseStyle();
 
 const map = new maplibregl.Map({
   container: 'map',
-  style: baseStyle,
+  // 背景スタイルの取得を待たずに操作できるよう、まず空の地図で起動し、取得後に差し替える
+  style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#eef1f4' } }] },
   center: [139.7671, 35.6812],
   zoom: 12,
   attributionControl: { compact: true, customAttribution: PARKING_ATTRIBUTION },
@@ -99,7 +99,8 @@ map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-ri
 const EMPTY_FC = { type: 'FeatureCollection' as const, features: [] as never[] };
 let mapReady = false;
 
-map.on('load', () => {
+function addOverlay() {
+  if (map.getSource('segments')) return;
   map.addSource('segments', { type: 'geojson', data: EMPTY_FC });
   map.addSource('point', { type: 'geojson', data: EMPTY_FC });
   map.addSource('nearest', { type: 'geojson', data: EMPTY_FC });
@@ -121,6 +122,13 @@ map.on('load', () => {
   map.addLayer({ id: 'point', type: 'circle', source: 'point',
     paint: { 'circle-radius': 9, 'circle-color': '#e11d48', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
 
+  mapReady = true;
+  updateMap();
+}
+// 背景スタイルを差し替えると独自レイヤーも消えるため、style.load のたびに載せ直す
+map.on('style.load', addOverlay);
+void loadBaseStyle().then(st => map.setStyle(st, { diff: false }));
+{
   map.on('click', 'seg-hit', (e: maplibregl.MapLayerMouseEvent) => {
     if (state.pickMode) return;
     const id = Number(e.features?.[0]?.properties?.id);
@@ -128,9 +136,7 @@ map.on('load', () => {
   });
   map.on('mouseenter', 'seg-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'seg-hit', () => { map.getCanvas().style.cursor = ''; });
-  mapReady = true;
-  updateMap();
-});
+}
 // 背景タイルが取得できなくても区間の線と候補一覧は使えるようにする
 map.on('error', (e: maplibregl.ErrorEvent) => console.warn('map error', e.error?.message));
 
