@@ -150,3 +150,7 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
 .pk-cancel { display:block; margin:0 auto; background:none; border:none; color:#6b7280; }
 #dr-day .it { font-size:15px; }
 #dr-day .it.cur { font-size:16px; }
+.btnrow a.nav.sv { background:#fff; color:var(--blue); border:1px solid var(--blue); }
+.card .report { margin:6px 0 0; font-size:12px; display:flex; flex-direction:column; gap:2px; }
+.card .report a { color:#b42318; font-weight:700; }
+.card .report span { color:#6b7280; font-size:11px; }

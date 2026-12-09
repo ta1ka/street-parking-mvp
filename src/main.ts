@@ -4,12 +4,12 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import './style.css';
 import type { DataMeta, HolidayData, LngLat, SegmentFeature } from './types';
-import { formatDistance, midpointOfLines } from './geo';
+import { bearingNear, formatDistance, midpointOfLines } from './geo';
 import { search, type Candidate, type Vehicle } from './search';
 import { evaluate, evaluatePlan, type PlanKind, type PlanResult } from './rules';
 import { restrictionDuring, restrictionSpans, ruleText, type RestrictionData, type RResult } from './restrictions';
 import { fmtHm, fmtJst, parseJstLocal, toJst } from './time';
-import { navLinks, privateParkingLinks } from './private-parking/links';
+import { navLinks, privateParkingLinks, reportLink, streetViewLink } from './private-parking/links';
 import { createProvider } from './private-parking/providers';
 import { AVAILABILITY_LABEL } from './private-parking/normalize';
 import type { ProviderResult } from './private-parking/types';
@@ -116,9 +116,9 @@ function addOverlay() {
   map.addLayer({ id: 'seg-line', type: 'line', source: 'segments',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
-      'line-color': ['match', ['get', 'status'], 'open', '#0a8f3c', 'partial', '#d19a00', 'unknown', '#e07b00', 'excluded', '#9ca3af', '#6b7280'],
+      'line-color': ['match', ['get', 'status'], 'open', '#0a8f3c', 'partial', '#d19a00', 'unknown', '#e07b00', 'excluded', '#9ca3af', 'permitted', '#1d6ff2', 'prohibited', '#4b5563', '#9ca3af'],
       'line-width': w(6),
-      'line-opacity': ['match', ['get', 'status'], 'excluded', 0.5, 'closed_time', 0.6, 'closed_day', 0.6, 1],
+      'line-opacity': ['match', ['get', 'status'], 'excluded', 0.5, 'closed_time', 0.7, 'closed_day', 0.7, 1],
     } });
   map.addLayer({ id: 'seg-hit', type: 'line', source: 'segments', paint: { 'line-color': '#000', 'line-width': 22, 'line-opacity': 0 } });
   map.addLayer({ id: 'nearest', type: 'circle', source: 'nearest',
@@ -176,10 +176,12 @@ function recompute() {
   const now = toJst(nowDate());
   const r = search(state.features, {
     point: state.point, now, holidays: state.holidays, excluded: new Set(state.excluded),
-    radiusM: state.radiusM, includeClosed: state.includeClosed, vehicle: state.vehicle, durationMin: state.durationMin,
+    radiusM: state.radiusM, includeClosed: true, vehicle: state.vehicle, durationMin: state.durationMin,
   });
-  state.candidates = r.candidates;
-  state.hiddenClosed = r.hiddenClosed;
+  // 時間外の区間は、公開データで「駐車可」の時間帯なら候補に残す（それ以外は「時間外も表示」で出す）
+  const keep = (c: Candidate) => c.plan.kind !== 'closed' || state.includeClosed || restrictionState(c.feature) === 'permitted';
+  state.candidates = r.candidates.filter(keep);
+  state.hiddenClosed = r.candidates.length - state.candidates.length;
   if (!state.candidates.length) {
     // 「近隣に無い」の説明用に、全区間での最寄り距離だけ求める
     const all = search(state.features, { point: state.point, now, holidays: state.holidays, excluded: new Set(), radiusM: Infinity, includeClosed: true, vehicle: state.vehicle, durationMin: state.durationMin });
@@ -301,6 +303,11 @@ const PLAN_STATUS: Record<PlanKind, string> = { ok: 'open', over_limit: 'partial
 const PLAN_BADGE: Record<PlanKind, string> = { ok: 'open', over_limit: 'partial', runs_past_close: 'partial', closed: 'closed_time', unknown: 'unknown' };
 
 /** メーター時間外・対象外の日について、公開データの駐車禁止を重ねる（推測で「停められる」とは言わない） */
+/** 指定の時間帯について、公開データの規制判定（メーター時間外のときのみ意味がある） */
+function restrictionState(f: SegmentFeature): RResult['state'] | null {
+  if (!state.restrictions) return null;
+  return restrictionDuring(state.restrictions.bySegment[String(f.id)], nowDate(), state.durationMin, state.holidays).state;
+}
 function planWithRestriction(plan: PlanResult, f: SegmentFeature): PlanResult & { prohibited?: boolean; permitted?: boolean } {
   if (plan.kind !== 'closed') return plan;
   if (!state.restrictions) return plan;
@@ -332,6 +339,7 @@ function pinPos(c: Candidate): LngLat { return c.nearest; }
 /** ピンの料金表示は区間ごとの料金／最大時間（例 100円/20分） */
 function pinFee(c: Candidate): string {
   const p = c.feature.properties;
+  if (c.plan.kind === 'closed') return restrictionState(c.feature) === 'permitted' ? '手数料なし' : '時間外';
   return p.feeYen != null && p.limitMin != null ? `${p.feeYen}円/${p.limitMin}分` : c.plan.fee;
 }
 function updatePins() {
@@ -367,8 +375,16 @@ function declutterPins() {
   }
 }
 map.on('zoomend', declutterPins);
+/** 地図の線の色分け。メーター時間外は公開データで 駐車可＝青、駐（停）車禁止＝濃い灰色 */
+function mapStatus(f: SegmentFeature, kind: PlanKind): string {
+  if (kind !== 'closed') return PLAN_STATUS[kind];
+  const r = restrictionState(f);
+  if (r === 'permitted') return 'permitted';
+  if (r === 'prohibited' || r === 'likely_prohibited') return 'prohibited';
+  return PLAN_STATUS[kind];
+}
 function updateMap() {
-  if (!mapReady) return;
+  if (!mapReady || !map.getSource('segments')) return; // 背景スタイルの切り替え中はソースが無い
   const now = toJst(nowDate());
   const rank = new Map(state.candidates.slice(0, 9).map((c, i) => [c.feature.id, i + 1]));
   const excluded = new Set(state.excluded);
@@ -379,7 +395,7 @@ function updateMap() {
       geometry: f.geometry,
       properties: {
         id: f.id,
-        status: excluded.has(f.id) ? 'excluded' : PLAN_STATUS[evaluatePlan(f.properties, now, state.durationMin, state.holidays).kind],
+        status: excluded.has(f.id) ? 'excluded' : mapStatus(f, evaluatePlan(f.properties, now, state.durationMin, state.holidays).kind),
         selected: f.id === state.selectedId,
         rank: rank.get(f.id) ?? 0,
       },
@@ -526,6 +542,11 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
     <div class="btnrow">
       ${navLinks(nearest).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="nav">${esc(l.label)}</a>`).join('')}
     </div>
+    <div class="btnrow">
+      ${(() => { const l = streetViewLink(nearest, bearingNear(f.geometry.coordinates, nearest)); return `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="nav sv">👀 ${esc(l.label)}</a>`; })()}
+    </div>
+    <p class="fine">標識（Pの看板に駐車禁止・駐車可の時間が書かれていることがあります）はストリートビューで確認できる場合があります。撮影時期が古いことがあるので、最終的には現地の標識に従ってください。</p>
+    <p class="report"><a href="${esc(reportLink({ id: f.id, when: planRangeText(), shown: plan ? `${plan.headline}（${plan.fee}）` : ev.label, segPoint: midpointOfLines(f.geometry.coordinates), appUrl: location.origin + location.pathname }))}" target="_blank" rel="noopener">表示が標識と違う？ 間違いを報告する</a><span>GitHubのページが開きます（GitHubアカウントが必要）。現在地は送られません。</span></p>
     <p class="fine">線は公式データの区間です。ナビの目的地は区間上で検索地点に近い点（目安）で、1台分の枠の位置ではありません。進入方向は現地で確認してください。工事休止は反映していません（<a href="${esc(state.meta?.source.suspensionPage ?? '#')}" target="_blank" rel="noopener">工事休止情報</a>）。必ず現地の標識・路面表示を確認してください。</p>
   </article>`;
 }
@@ -599,6 +620,7 @@ function render() {
       if (justMarked && i === Math.max(0, sel)) parts.push(externalHtml(true));
     });
     if (state.candidates.length > 6) parts.push(`<p class="fine">ほか ${state.candidates.length - 6} 区間（半径${state.radiusM / 1000}km以内）。地図上の線からも選べます。</p>`);
+    if (!state.includeClosed && state.hiddenClosed) parts.push(`<p class="fine">時間外・休止日の区間が ${state.hiddenClosed} 件あります（駐車禁止の可能性が高い区間など）。 <button data-closed class="sm">時間外も表示</button></p>`);
   } else {
     const far = state.nearestAnyM > 20000;
     parts.push(`<div class="empty">
@@ -633,7 +655,7 @@ $('content').addEventListener('click', e => {
   else if (t.hasAttribute('data-undo')) undoFull();
   else if (t.hasAttribute('data-restore')) restoreAll();
   else if (t.dataset.radius) { state.radiusM = Number(t.dataset.radius); recompute(); render(); updateMap(); fitToResults(); }
-  else if (t.hasAttribute('data-closed')) { state.includeClosed = true; recompute(); render(); updateMap(); fitToResults(); }
+  else if (t.hasAttribute('data-closed')) { state.includeClosed = true; state.selectedId = null; recompute(); render(); updateMap(); fitToResults(); }
 });
 $('content').addEventListener('keydown', e => {
   const t = (e.target as HTMLElement).closest<HTMLElement>('[data-select]');

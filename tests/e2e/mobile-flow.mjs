@@ -115,15 +115,15 @@ async function ctx(opts = {}) {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671 }, permissions: ['geolocation'] });
   await p.goto(BASE + '?at=2026-12-08T23:30');
   await p.click('#btn-locate');
-  await p.waitForSelector('.empty');
-  const t = await p.textContent('.empty');
-  check('深夜は候補なし表示', t.includes('区間がありません') && t.includes('時間外'));
+  await p.waitForSelector('.empty, .card.selected');
+  // 深夜は「駐車可（公開データ）」の区間だけが候補に残る。無ければ候補なし表示
+  const t = await p.textContent('#content');
+  check('深夜は駐車可の区間だけ or 候補なし', (await p.$('.empty')) ? t.includes('区間がありません') : t.includes('駐車可の時間帯です'), t.slice(0, 60));
   check('深夜でも外部リンク', (await p.$$('.ext a')).length === 3);
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/06-night.png` });
   await p.click('[data-closed]'); await p.waitForTimeout(300);
   const badge = await p.textContent('.card.selected .plan');
   check('時間外も表示 → 公開データの規制判定', /駐車禁止|駐車可|時間外（標識を確認）/.test(badge), badge);
-  check('時間外を無料と表示しない', !(await p.textContent('#content')).includes('無料で駐車可'));
   check('時間外に「無料で駐車可」と出さない', !(await p.textContent('#content')).includes('無料で駐車可'));
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/07-night-closed.png` });
   check('JSエラーなし(深夜)', errors.length === 0, errors.join(' | '));
@@ -163,8 +163,23 @@ async function ctx(opts = {}) {
   const card = await p.textContent('.card.selected');
   check('時間外の駐車禁止を表示', card.includes('駐車禁止の時間帯です') && card.includes('21:00〜翌1:00'), card.slice(0, 80));
   check('出典（JARTIC）を表示', card.includes('日本道路交通情報センター'));
+  check('間違いの報告リンク（現在地を含めない）', await (async () => { const h = await p.getAttribute('.card.selected .report a', 'href'); return h.startsWith('https://github.com/ta1ka/street-parking-mvp/issues/new?') && !h.includes('35.671231'); })());
+  check('ストリートビューのリンク', /map_action=pano&viewpoint=/.test(await p.getAttribute('.card.selected a.sv', 'href')));
   await p.waitForTimeout(1200); await p.screenshot({ path: `${SHOTS}/09-prohibited.png` });
   check('JSエラーなし(駐車禁止)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
+// 8) 深夜の駐車可（公開データ）: 時間外でも駐車可の区間は候補に出て、青で表示
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671, accuracy: 25 }, permissions: ['geolocation'] });
+  await p.goto(BASE + '?at=2026-12-08T02:00');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.card.selected', { timeout: 8000 }).catch(() => {});
+  const card = (await p.textContent('#content')) ?? '';
+  check('深夜に駐車可の区間を候補に表示', card.includes('駐車可の時間帯です'), card.slice(0, 100));
+  check('駐車可のピンは青', (await p.$$('.pin.permitted')).length > 0);
+  await p.waitForTimeout(1200); await p.screenshot({ path: `${SHOTS}/11-night-permitted.png` });
+  check('JSエラーなし(深夜駐車可)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
 // 6) データ欠損

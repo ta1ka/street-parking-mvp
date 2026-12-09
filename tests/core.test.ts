@@ -200,3 +200,14 @@ describe('区間ごとの最大時間（20分・40分区間）', () => {
     expect(evaluatePlan(p20, at('2026-12-08T10:00'), 20, hol).kind).toBe('ok');
   });
 });
+import { streetViewLink } from '../src/private-parking/links';
+import { bearingNear } from '../src/geo';
+describe('ストリートビューのリンク（Maps URLs・APIキー不要）', () => {
+  it('pano 形式で地点と向きを渡す', () => {
+    const h = bearingNear([[[139.76, 35.67], [139.76, 35.68]]], [139.7601, 35.675]);
+    expect(Math.round(h!)).toBe(0);
+    const l = streetViewLink([139.7601, 35.675], h);
+    expect(l.url).toBe('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=35.675000%2C139.760100&heading=0&pitch=0&fov=80');
+    expect(l.url).not.toContain('key=');
+  });
+});

@@ -67,3 +67,19 @@ export function midpointOfLines(lines: LngLat[][]): LngLat {
   }
   return best[best.length - 1];
 }
+
+/** 点に最も近い辺の向き（度、北から時計回り）。区間の線の向きをストリートビューのカメラ方向に使う */
+export function bearingNear(lines: LngLat[][], [lng, lat]: LngLat): number | null {
+  const k = Math.cos((lat * Math.PI) / 180);
+  let best = Infinity, out: number | null = null;
+  for (const l of lines) for (let i = 0; i < l.length - 1; i++) {
+    const [ax, ay] = l[i], [bx, by] = l[i + 1];
+    const dx = (bx - ax) * k, dy = by - ay, px = (lng - ax) * k, py = lat - ay;
+    const len = dx * dx + dy * dy;
+    if (!len) continue;
+    const t = Math.max(0, Math.min(1, (px * dx + py * dy) / len));
+    const d = Math.hypot(px - t * dx, py - t * dy);
+    if (d < best) { best = d; out = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360; }
+  }
+  return out;
+}

@@ -146,6 +146,9 @@ npm run data:update -- --source-updated=YYYY-MM-DD
 - 更新手順: JARTICのページから `typeD_tokyo.zip`（約40MB）を取得し、`npm run data:match-jartic -- typeD_tokyo.zip` → `npm run data:restrictions -- --data-month=YYYY-MM --used=YYYY-MM-DD`。
 - この版の `data/raw/jartic_matched.json` は、開発環境から直接つながらなかったため、ユーザー端末の内蔵ブラウザ上で同じ照合処理を実行した結果を転送したものです。
 - 他に区ごとの規制資料・警視庁の区間別資料も探しましたが、無料・登録不要で区間と結び付けられる公開データは見つかりませんでした。
+- 地図の線の色: 利用時間内は緑（一部だけ使える時間帯は黄）、時間外で駐車可は青、駐車禁止・駐停車禁止（可能性が高いを含む）は濃い灰色、それ以外の時間外は薄い灰色。深夜でも駐車可の区間は候補に出します。
+- 区間の詳細から「ストリートビューで標識を見る」を開けます（Google Maps URLs の `map_action=pano`。APIキー不要で、画像の取得・解析はしていません）。
+- 「表示が標識と違う？ 間違いを報告する」は、GitHub の Issue 作成画面に区間No・区間の位置・時間帯・アプリの表示を下書きして開きます（送信は利用者がGitHub上で行う。GitHubアカウントが必要。利用者の現在地は含めません）。テンプレートは `.github/ISSUE_TEMPLATE/wrong-rule.md`。
 
 ### 実データとデモの境界
 
