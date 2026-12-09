@@ -4,10 +4,10 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import './style.css';
 import type { DataMeta, HolidayData, LngLat, SegmentFeature } from './types';
-import { formatDistance } from './geo';
+import { formatDistance, midpointOfLines } from './geo';
 import { search, type Candidate, type Vehicle } from './search';
-import { evaluate } from './rules';
-import { fmtJst, parseJstLocal, toJst } from './time';
+import { evaluate, evaluatePlan, type PlanKind } from './rules';
+import { fmtHm, fmtJst, parseJstLocal, toJst } from './time';
 import { navLinks, privateParkingLinks } from './private-parking/links';
 import { createProvider } from './private-parking/providers';
 import { AVAILABILITY_LABEL } from './private-parking/normalize';
@@ -34,10 +34,12 @@ const state = {
   hiddenClosed: 0,
   nearestAnyM: Infinity,
   privateResult: { status: 'disabled' } as ProviderResult,
+  planStart: null as Date | null,   // 利用開始（null = 今）
+  durationMin: 60,                  // 停めたい時間（分）
 };
 const atParam = new URLSearchParams(location.search).get('at');
 const fixedNow = parseJstLocal(atParam); // テスト・下見用に判定時刻を固定（?at=2026-12-08T10:00 日本時間）
-const nowDate = () => fixedNow ?? new Date();
+const nowDate = () => state.planStart ?? fixedNow ?? new Date();
 const provider = createProvider();
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -112,7 +114,7 @@ function addOverlay() {
   map.addLayer({ id: 'seg-line', type: 'line', source: 'segments',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
-      'line-color': ['match', ['get', 'status'], 'open', '#0a8f3c', 'unknown', '#e07b00', 'excluded', '#9ca3af', '#6b7280'],
+      'line-color': ['match', ['get', 'status'], 'open', '#0a8f3c', 'partial', '#d19a00', 'unknown', '#e07b00', 'excluded', '#9ca3af', '#6b7280'],
       'line-width': w(6),
       'line-opacity': ['match', ['get', 'status'], 'excluded', 0.5, 'closed_time', 0.6, 'closed_day', 0.6, 1],
     } });
@@ -170,13 +172,13 @@ function recompute() {
   const now = toJst(nowDate());
   const r = search(state.features, {
     point: state.point, now, holidays: state.holidays, excluded: new Set(state.excluded),
-    radiusM: state.radiusM, includeClosed: state.includeClosed, vehicle: state.vehicle,
+    radiusM: state.radiusM, includeClosed: state.includeClosed, vehicle: state.vehicle, durationMin: state.durationMin,
   });
   state.candidates = r.candidates;
   state.hiddenClosed = r.hiddenClosed;
   if (!state.candidates.length) {
     // 「近隣に無い」の説明用に、全区間での最寄り距離だけ求める
-    const all = search(state.features, { point: state.point, now, holidays: state.holidays, excluded: new Set(), radiusM: Infinity, includeClosed: true, vehicle: state.vehicle });
+    const all = search(state.features, { point: state.point, now, holidays: state.holidays, excluded: new Set(), radiusM: Infinity, includeClosed: true, vehicle: state.vehicle, durationMin: state.durationMin });
     state.nearestAnyM = all.candidates[0]?.distanceM ?? Infinity;
   }
   if (state.selectedId == null || !state.candidates.some(c => c.feature.id === state.selectedId)) {
@@ -291,6 +293,35 @@ function setPickMode(on: boolean) {
 }
 
 // ---------------------------------------------------------------- 地図更新
+const PLAN_STATUS: Record<PlanKind, string> = { ok: 'open', over_limit: 'partial', runs_past_close: 'partial', closed: 'closed_time', unknown: 'unknown' };
+const PLAN_BADGE: Record<PlanKind, string> = { ok: 'open', over_limit: 'partial', runs_past_close: 'partial', closed: 'closed_time', unknown: 'unknown' };
+
+// 候補のピン（順位・料金）。タップで吹き出しを出し、カードを選択する
+let pins: maplibregl.Marker[] = [];
+let popup: maplibregl.Popup | null = null;
+function updatePins() {
+  pins.forEach(m => m.remove());
+  pins = [];
+  state.candidates.slice(0, 10).forEach((c, i) => {
+    const el = document.createElement('button');
+    el.className = `pin ${PLAN_BADGE[c.plan.kind]} ${c.feature.id === state.selectedId ? 'sel' : ''}`;
+    el.innerHTML = `<b>${i + 1}位</b><small>${c.feature.properties.feeYen != null ? c.feature.properties.feeYen + '円' : '?'}</small>`;
+    el.setAttribute('aria-label', `${i + 1}位 No.${c.feature.id}`);
+    el.addEventListener('click', ev => {
+      ev.stopPropagation();
+      selectSegment(c.feature.id, { fly: false });
+      showPopup(c, i);
+    });
+    pins.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(midpointOfLines(c.feature.geometry.coordinates)).addTo(map));
+  });
+}
+function showPopup(c: Candidate, i: number) {
+  popup?.remove();
+  popup = new maplibregl.Popup({ offset: 30, closeButton: false, maxWidth: '260px' })
+    .setLngLat(midpointOfLines(c.feature.geometry.coordinates))
+    .setHTML(`<div class="pop"><b>${i + 1}位 ${esc(c.plan.fee)}</b> <span>${esc(formatDistance(c.distanceM))}</span><br>No.${c.feature.id} ${esc(c.feature.properties.kind ?? '')}<br><span class="badge ${PLAN_BADGE[c.plan.kind]}">${esc(c.plan.headline)}</span></div>`)
+    .addTo(map);
+}
 function updateMap() {
   if (!mapReady) return;
   const now = toJst(nowDate());
@@ -303,13 +334,14 @@ function updateMap() {
       geometry: f.geometry,
       properties: {
         id: f.id,
-        status: excluded.has(f.id) ? 'excluded' : evaluate(f.properties, now, state.holidays).status,
+        status: excluded.has(f.id) ? 'excluded' : PLAN_STATUS[evaluatePlan(f.properties, now, state.durationMin, state.holidays).kind],
         selected: f.id === state.selectedId,
         rank: rank.get(f.id) ?? 0,
       },
     })),
   };
   (map.getSource('segments') as maplibregl.GeoJSONSource).setData(fc);
+  updatePins();
   (map.getSource('point') as maplibregl.GeoJSONSource).setData(state.point
     ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: state.point }, properties: {} }] }
     : EMPTY_FC);
@@ -361,12 +393,13 @@ function closedDaysText(f: SegmentFeature) {
 function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, selected: boolean, afterFull = false): string {
   const p = f.properties;
   const ev = c?.evaluation ?? evaluate(p, toJst(nowDate()), state.holidays);
+  const plan = c?.plan ?? evaluatePlan(p, toJst(nowDate()), state.durationMin, state.holidays);
   const rankLabel = idx === 0 ? `<span class="rank">${afterFull ? '次の候補' : '最寄り'}</span>` : idx != null ? `<span class="rank next">${idx + 1}番目</span>` : '<span class="rank next">候補外</span>';
   const dist = c ? formatDistance(c.distanceM) : '';
   if (!selected) {
     return `<div class="card compact" data-select="${f.id}" role="button" tabindex="0" aria-label="No.${f.id}を選択">
       ${rankLabel}<div class="grow"><b>${esc(dist)}</b> ・ No.${f.id} ${esc(p.kind ?? '')}<br>
-      <span class="badge ${ev.status}">${esc(ev.label)}</span> <span class="detail">${yen(p.feeYen)}/${min(p.limitMin)}</span></div><span aria-hidden="true">›</span></div>`;
+      ${c ? `<span class="badge ${PLAN_BADGE[c.plan.kind]}">${esc(c.plan.headline)}</span>` : `<span class="badge ${ev.status}">${esc(ev.label)}</span>`} <span class="detail">${yen(p.feeYen)}/${min(p.limitMin)}</span></div><span aria-hidden="true">›</span></div>`;
   }
   const extras = [
     p.cargo ? '<span class="badge occ">貨物車用の枠あり</span>' : '',
@@ -376,7 +409,8 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
   ].join('');
   const nearest = c?.nearest ?? f.geometry.coordinates[0][0];
   return `<article class="card selected" data-id="${f.id}">
-    <h2>${rankLabel}<span class="dist">${esc(dist)}</span><span class="badge ${ev.status}">${esc(ev.label)}</span><span class="badge occ">満空不明</span></h2>
+    <h2>${rankLabel}<span class="dist">${esc(dist)}</span><span class="badge occ">満空不明</span></h2>
+    ${plan ? `<div class="plan ${PLAN_BADGE[plan.kind]}"><div class="planhead"><span class="planfee">${esc(plan.fee)}</span><span class="planwhen">${esc(planRangeText())}</span></div><b>${esc(plan.headline)}</b><div class="detail">${esc(plan.note)}</div></div>` : ''}
     <p class="detail">${esc(ev.detail)}</p>
     <dl class="facts">
       <dt>手数料</dt><dd>${yen(p.feeYen)}</dd>
@@ -429,7 +463,7 @@ function render() {
   if (!state.features.length) { content.innerHTML = ''; return; }
   if (!state.point) {
     content.innerHTML = `<div class="intro">
-      <p><b>「現在地から探す」</b>で、今の時間帯に利用できそうな路上の時間制限駐車区間（パーキング・メーター／チケット）を近い順に表示します。</p>
+      <p><b>「現在地から探す」</b>で、指定した時間帯（初期値は今から60分）に停められそうな路上の時間制限駐車区間（パーキング・メーター／チケット）を近い順に表示します。</p>
       <p>目的地の近くで探すときは、地図を動かして<b>「地図の中心で探す」</b>か、<b>「タップで指定」</b>を使ってください。</p>
       <p class="fine">位置情報はボタンを押したときだけ取得し、保存・送信しません。データ: 警視庁オープンデータ（${esc(state.meta?.source.sourceUpdated ?? '更新日不明')}更新）。</p>
     </div>`;
@@ -461,7 +495,7 @@ function render() {
   } else {
     const far = state.nearestAnyM > 20000;
     parts.push(`<div class="empty">
-      <b>半径${state.radiusM / 1000}km以内に${state.includeClosed ? '' : '今の時間帯に案内上利用できそうな'}区間がありません。</b>
+      <b>半径${state.radiusM / 1000}km以内に${state.includeClosed ? '' : 'この時間帯に案内上停められそうな'}区間がありません。</b>
       ${state.hiddenClosed ? `<p class="detail">時間外・休止日の区間が ${state.hiddenClosed} 件あります（利用時間外は駐車禁止の場合があります）。</p>` : ''}
       ${far ? '<p class="detail">このデータは東京都内（警視庁管内）の時間制限駐車区間のみです。</p>' : ''}
       <div class="btnrow">
@@ -512,7 +546,7 @@ $('btn-pick').addEventListener('click', () => setPickMode(!state.pickMode));
 $('btn-info').addEventListener('click', () => { renderInfo(); $<HTMLDialogElement>('info').showModal(); });
 
 // 時刻が進むと判定が変わるので、1分ごとに再判定（判定時刻を固定していない場合）
-if (!fixedNow) setInterval(() => { if (state.point) { recompute(); render(); updateMap(); } }, 60_000);
+setInterval(() => { if (state.planStart || fixedNow) return; syncPlanBar(); if (state.point) { recompute(); render(); updateMap(); } }, 60_000);
 
 // ---------------------------------------------------------------- 通知
 function showNotice(html: string, error = false) { const n = $('notice'); n.innerHTML = html; n.hidden = false; n.classList.toggle('error', error); }
@@ -555,3 +589,34 @@ function renderInfo() {
 }
 
 void loadData();
+
+// ---------------------------------------------------------------- 時間帯の入力
+function planRangeText(): string {
+  const st = toJst(nowDate());
+  const endMin = st.minutes + state.durationMin;
+  const endText = endMin >= 1440 ? `翌${fmtHm(endMin - 1440)}` : fmtHm(endMin);
+  return `${fmtJst(st)}〜${endText}（${state.durationMin}分）`;
+}
+function toLocalInput(d: Date): string {
+  const j = toJst(d);
+  return `${j.iso}T${String(Math.floor(j.minutes / 60)).padStart(2, '0')}:${String(j.minutes % 60).padStart(2, '0')}`;
+}
+function syncPlanBar() {
+  $<HTMLInputElement>('plan-start').value = toLocalInput(nowDate());
+  $<HTMLSelectElement>('plan-dur').value = String(state.durationMin);
+  const st = toJst(nowDate());
+  const endMin = st.minutes + state.durationMin;
+  $('plan-end').textContent = endMin >= 1440 ? `翌${fmtHm(endMin - 1440)}` : fmtHm(endMin);
+  $('plan-now').hidden = state.planStart == null;
+}
+function onPlanChange() {
+  popup?.remove();
+  recompute(); render(); updateMap(); syncPlanBar();
+}
+$('plan-start').addEventListener('change', e => {
+  const v = parseJstLocal((e.target as HTMLInputElement).value);
+  if (v) { state.planStart = v; onPlanChange(); }
+});
+$('plan-dur').addEventListener('change', e => { state.durationMin = Number((e.target as HTMLSelectElement).value); onPlanChange(); });
+$('plan-now').addEventListener('click', () => { state.planStart = null; onPlanChange(); });
+syncPlanBar();

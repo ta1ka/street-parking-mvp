@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { evaluate } from '../src/rules';
+import { evaluate, evaluatePlan } from '../src/rules';
 import { toJst, parseJstLocal } from '../src/time';
 import { distanceToLines, formatDistance, haversine } from '../src/geo';
 import { search } from '../src/search';
@@ -51,6 +51,34 @@ describe('利用条件の判定（日本時間）', () => {
   });
 });
 
+describe('時間帯の判定（停められるか・料金）', () => {
+  it('時間内で制限時間以内なら停められる・料金表示', () => {
+    const r = evaluatePlan(base, at('2026-12-08T10:00'), 60, hol);
+    expect(r.kind).toBe('ok');
+    expect(r.fee).toBe('300円');
+  });
+  it('制限時間を超える', () => {
+    const r = evaluatePlan(base, at('2026-12-08T10:00'), 90, hol);
+    expect(r.kind).toBe('over_limit');
+    expect(r.headline).toContain('最大60分');
+  });
+  it('途中で利用時間が終わる', () => {
+    const r = evaluatePlan(base, at('2026-12-08T18:30'), 60, hol);
+    expect(r.kind).toBe('runs_past_close');
+    expect(r.headline).toContain('19:00');
+  });
+  it('時間外・休止日は無料と言わず標識確認', () => {
+    const r = evaluatePlan(base, at('2026-12-08T20:00'), 30, hol);
+    expect(r.kind).toBe('closed');
+    expect(r.headline).toBe('時間外（標識を確認）');
+    expect(r.fee).toBe('—');
+    expect(evaluatePlan(base, at('2026-12-06T10:00'), 30, hol).headline).toContain('標識を確認');
+  });
+  it('料金欠損は推測しない', () => {
+    expect(evaluatePlan({ ...base, feeYen: null }, at('2026-12-08T10:00'), 30, hol).fee).toContain('不明');
+  });
+});
+
 describe('距離', () => {
   it('線分への最短距離（代表点ではない）', () => {
     const line: [number, number][] = [[139.7600, 35.6800], [139.7700, 35.6800]]; // 東西に約900m
@@ -73,19 +101,19 @@ describe('検索（実データ）', () => {
   const ginza: [number, number] = [139.7671, 35.6717];
   it('近い順に並び、除外した区間は出ない', () => {
     const now = at('2026-12-08T10:00');
-    const r1 = search(fc.features, { point: ginza, now, holidays, excluded: new Set(), radiusM: 1000, includeClosed: false, vehicle: 'car' });
+    const r1 = search(fc.features, { point: ginza, now, holidays, excluded: new Set(), radiusM: 1000, includeClosed: false, vehicle: 'car', durationMin: 60 });
     expect(r1.candidates.length).toBeGreaterThan(3);
     for (let i = 1; i < r1.candidates.length; i++) expect(r1.candidates[i].distanceM).toBeGreaterThanOrEqual(r1.candidates[i - 1].distanceM);
     const first = r1.candidates[0].feature.id;
-    const r2 = search(fc.features, { point: ginza, now, holidays, excluded: new Set([first]), radiusM: 1000, includeClosed: false, vehicle: 'car' });
+    const r2 = search(fc.features, { point: ginza, now, holidays, excluded: new Set([first]), radiusM: 1000, includeClosed: false, vehicle: 'car', durationMin: 60 });
     expect(r2.candidates.some(c => c.feature.id === first)).toBe(false);
     expect(r2.candidates[0].feature.id).toBe(r1.candidates[1].feature.id);
   });
   it('深夜は時間外として隠れ、都外では候補なし', () => {
-    const night = search(fc.features, { point: ginza, now: at('2026-12-08T23:30'), holidays, excluded: new Set(), radiusM: 1000, includeClosed: false, vehicle: 'car' });
+    const night = search(fc.features, { point: ginza, now: at('2026-12-08T23:30'), holidays, excluded: new Set(), radiusM: 1000, includeClosed: false, vehicle: 'car', durationMin: 60 });
     expect(night.candidates.length).toBe(0);
     expect(night.hiddenClosed).toBeGreaterThan(0);
-    const osaka = search(fc.features, { point: [135.5, 34.69], now: at('2026-12-08T10:00'), holidays, excluded: new Set(), radiusM: 3000, includeClosed: true, vehicle: 'car' });
+    const osaka = search(fc.features, { point: [135.5, 34.69], now: at('2026-12-08T10:00'), holidays, excluded: new Set(), radiusM: 3000, includeClosed: true, vehicle: 'car', durationMin: 60 });
     expect(osaka.candidates.length).toBe(0);
   });
 });

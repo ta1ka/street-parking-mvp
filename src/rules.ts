@@ -44,3 +44,40 @@ export function evaluate(p: SegmentProps, now: JstParts, hol: HolidayData): Eval
     minutesLeft: left,
   };
 }
+
+export type PlanKind = 'ok' | 'over_limit' | 'runs_past_close' | 'closed' | 'unknown';
+export interface PlanResult {
+  kind: PlanKind;
+  headline: string; // 例: 「停められます（案内上）」
+  fee: string;      // 例: 「300円」
+  note: string;
+}
+
+const feeText = (p: SegmentProps) => (p.feeYen == null ? '料金不明（標識で確認）' : `${p.feeYen.toLocaleString()}円`);
+
+/**
+ * 「開始時刻から○分停めたい」に対する判定（案内上。空き状況は含まない）。
+ * 時間外・利用対象外の日は「無料」とは言わず、標識の確認を促す。
+ */
+export function evaluatePlan(p: SegmentProps, start: JstParts, durMin: number, hol: HolidayData): PlanResult {
+  const ev = evaluate(p, start, hol);
+  if (ev.status === 'unknown') return { kind: 'unknown', headline: '要確認', fee: feeText(p), note: ev.detail };
+  if (ev.status === 'closed_day') {
+    return { kind: 'closed', headline: '利用対象外の日（標識を確認）', fee: '—', note: `${ev.detail}。メーター等は使えず、駐車禁止の場合があります` };
+  }
+  if (ev.status === 'closed_time') {
+    return { kind: 'closed', headline: '時間外（標識を確認）', fee: '—', note: `${ev.detail}。無料で停められるという意味ではありません` };
+  }
+  const left = ev.minutesLeft ?? 0;
+  const end = start.minutes + left;
+  if (p.limitMin == null) {
+    return { kind: 'unknown', headline: '利用時間内（最大時間は要確認）', fee: feeText(p), note: '最大駐車時間のデータがありません。標識で確認してください' };
+  }
+  if (durMin > p.limitMin) {
+    return { kind: 'over_limit', headline: `最大${p.limitMin}分まで（${durMin}分は不可）`, fee: `${feeText(p)}（${p.limitMin}分まで）`, note: '延長できません。長く停めるならコインパーキングを検討してください' };
+  }
+  if (durMin > left) {
+    return { kind: 'runs_past_close', headline: `${fmtHm(end)}で利用時間終了`, fee: feeText(p), note: `使えるのは${left}分です。終了後は駐車禁止の場合があります` };
+  }
+  return { kind: 'ok', headline: '停められます（案内上）', fee: feeText(p), note: `最大${p.limitMin}分・延長不可。空き状況は不明です` };
+}

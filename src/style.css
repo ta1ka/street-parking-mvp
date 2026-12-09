@@ -76,3 +76,30 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
   #crosshair { left:calc((100vw - 420px)/2); top:calc(92px + (100vh - 92px)/2); }
   #toast { left:calc((100vw - 420px)/2); bottom:20px; }
 }
+
+#planbar { position:sticky; top:-8px; z-index:3; margin:-8px -10px 6px; padding:8px 10px; background:#1f2937; color:#fff; display:flex; align-items:flex-end; gap:6px; flex-wrap:wrap; }
+#planbar label, #planbar .pb-end { display:flex; flex-direction:column; font-size:10px; color:#cbd5e1; gap:2px; }
+#planbar input, #planbar select { font:inherit; font-size:14px; padding:6px; border-radius:8px; border:none; background:#fff; color:#111; min-height:36px; }
+#planbar .pb-start input { width:178px; }
+#planbar .pb-end b { font-size:20px; color:#fff; line-height:36px; }
+#planbar .pb-arrow { color:#94a3b8; padding-bottom:8px; }
+#planbar #plan-now { min-height:32px; padding:4px 8px; font-size:12px; margin-left:auto; }
+.badge.partial { color:#8a6100; border-color:#d19a00; background:#fffbeb; }
+.plan { border-radius:10px; padding:8px 10px; margin:6px 0; border:1px solid var(--line); background:#f8fafc; }
+.plan.open { background:#ecfdf3; border-color:#a7f3d0; }
+.plan.partial { background:#fffbeb; border-color:#fde68a; }
+.plan.unknown { background:#fff7ed; border-color:#fed7aa; }
+.plan.closed_time { background:#f3f4f6; }
+.planhead { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+.planfee { font-size:24px; font-weight:800; }
+.planwhen { font-size:12px; color:#475569; }
+.pin { position:relative; display:flex; align-items:center; gap:3px; padding:3px 7px; min-height:0; border-radius:12px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,.35); color:#fff; cursor:pointer; background:#6b7280; white-space:nowrap; }
+.pin::after { content:''; position:absolute; left:50%; bottom:-8px; transform:translateX(-50%); border:6px solid transparent; border-top-color:inherit; border-top:7px solid; border-top-color:var(--pin, #6b7280); border-bottom:0; }
+.pin b { font-size:14px; line-height:1; }
+.pin small { font-size:11px; line-height:1; }
+.pin.open { background:#d93a2b; --pin:#d93a2b; }
+.pin.partial { background:#e6a000; --pin:#e6a000; }
+.pin.unknown { background:#e07b00; --pin:#e07b00; }
+.pin.sel { outline:3px solid #0b5cad; z-index:2; }
+.pop { font-size:13px; line-height:1.5; }
+.pop b { font-size:15px; }

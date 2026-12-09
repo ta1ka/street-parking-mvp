@@ -27,7 +27,7 @@ export function privateParkingLinks([lng, lat]: LngLat): ExternalLink[] {
 export function navLinks([lng, lat]: LngLat): ExternalLink[] {
   const la = lat.toFixed(6), ln = lng.toFixed(6);
   return [
-    { id: 'gmaps-nav', label: 'Googleマップでナビ', sub: '', url: `https://www.google.com/maps/dir/?api=1&destination=${la},${ln}&travelmode=driving` },
-    { id: 'amaps-nav', label: 'Appleマップでナビ', sub: '', url: `https://maps.apple.com/?daddr=${la},${ln}&dirflg=d` },
+    { id: 'gmaps-nav', label: 'Googleマップ', sub: '', url: `https://www.google.com/maps/dir/?api=1&destination=${la},${ln}&travelmode=driving` },
+    { id: 'amaps-nav', label: '標準マップ（Apple）', sub: '', url: `https://maps.apple.com/?daddr=${la},${ln}&dirflg=d` },
   ];
 }

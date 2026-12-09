@@ -48,3 +48,22 @@ export function formatDistance(m: number): string {
   if (m < 1000) return `直線約${Math.max(10, Math.round(m / 10) * 10)}m`;
   return `直線約${(m / 1000).toFixed(1)}km`;
 }
+
+/** 区間の線（最長の部分）の中間点。ピン表示用の代表点で、駐車枠の位置ではない */
+export function midpointOfLines(lines: LngLat[][]): LngLat {
+  let best: LngLat[] = lines[0];
+  let bestLen = -1;
+  const lenOf = (l: LngLat[]) => l.slice(1).reduce((s, q, i) => s + haversine(l[i], q), 0);
+  for (const l of lines) { const L = lenOf(l); if (L > bestLen) { bestLen = L; best = l; } }
+  if (best.length === 1 || bestLen <= 0) return best[0];
+  let half = bestLen / 2;
+  for (let i = 0; i < best.length - 1; i++) {
+    const d = haversine(best[i], best[i + 1]);
+    if (half <= d) {
+      const t = d === 0 ? 0 : half / d;
+      return [best[i][0] + (best[i + 1][0] - best[i][0]) * t, best[i][1] + (best[i + 1][1] - best[i][1]) * t];
+    }
+    half -= d;
+  }
+  return best[best.length - 1];
+}

@@ -1,6 +1,6 @@
 import type { HolidayData, LngLat, SegmentFeature } from './types';
 import { distanceToLines } from './geo';
-import { evaluate, type Evaluation } from './rules';
+import { evaluate, evaluatePlan, type Evaluation, type PlanResult } from './rules';
 import type { JstParts } from './time';
 
 export type Vehicle = 'car' | 'moto';
@@ -10,6 +10,7 @@ export interface Candidate {
   distanceM: number;
   nearest: LngLat; // 区間上で検索地点に最も近い点（案内の目安。駐車枠の位置ではない）
   evaluation: Evaluation;
+  plan: PlanResult;
 }
 
 export interface SearchOptions {
@@ -20,9 +21,10 @@ export interface SearchOptions {
   radiusM: number;
   includeClosed: boolean;
   vehicle: Vehicle;
+  durationMin: number;
 }
 
-const STATUS_OK = new Set(['open', 'unknown']);
+
 
 /** 検索地点から近い順に候補区間を返す（距離は区間形状への最短直線距離） */
 export function search(features: SegmentFeature[], o: SearchOptions): { candidates: Candidate[]; hiddenClosed: number } {
@@ -37,8 +39,9 @@ export function search(features: SegmentFeature[], o: SearchOptions): { candidat
     const { distanceM, nearest } = distanceToLines(o.point, f.geometry.coordinates);
     if (distanceM > o.radiusM) continue;
     const evaluation = evaluate(p, o.now, o.holidays);
-    if (!o.includeClosed && !STATUS_OK.has(evaluation.status)) { hiddenClosed++; continue; }
-    out.push({ feature: f, distanceM, nearest, evaluation });
+    const plan = evaluatePlan(p, o.now, o.durationMin, o.holidays);
+    if (!o.includeClosed && plan.kind === 'closed') { hiddenClosed++; continue; }
+    out.push({ feature: f, distanceM, nearest, evaluation, plan });
   }
   out.sort((a, b) => a.distanceM - b.distanceM || a.feature.id - b.feature.id);
   return { candidates: out, hiddenClosed };

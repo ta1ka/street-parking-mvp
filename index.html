@@ -22,6 +22,16 @@
   <div id="map" aria-label="地図"></div>
   <div id="crosshair" aria-hidden="true">＋</div>
   <section id="sheet" aria-live="polite">
+    <div id="planbar" aria-label="停めたい時間帯">
+      <label class="pb-start"><span>開始</span><input type="datetime-local" id="plan-start" step="600" /></label>
+      <span class="pb-arrow">→</span>
+      <label><span>時間</span><select id="plan-dur">
+        <option value="20">20分</option><option value="30">30分</option><option value="40">40分</option><option value="60">60分</option>
+        <option value="90">90分</option><option value="120">2時間</option><option value="180">3時間</option></select></label>
+      <span class="pb-arrow">→</span>
+      <span class="pb-end"><span>終了</span><b id="plan-end"></b></span>
+      <button id="plan-now" hidden>今から</button>
+    </div>
     <div id="statusline"></div>
     <div id="notice" hidden></div>
     <div id="content"></div>
