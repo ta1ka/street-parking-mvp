@@ -8,7 +8,7 @@ import { formatDistance } from './geo';
 import { search, type Candidate, type Vehicle } from './search';
 import { evaluate } from './rules';
 import { fmtJst, parseJstLocal, toJst } from './time';
-import { openPointLink, privateParkingLinks } from './private-parking/links';
+import { navLinks, privateParkingLinks } from './private-parking/links';
 import { createProvider } from './private-parking/providers';
 import { AVAILABILITY_LABEL } from './private-parking/normalize';
 import type { ProviderResult } from './private-parking/types';
@@ -44,28 +44,55 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 // ---------------------------------------------------------------- 地図
-// 背景地図: 国土地理院「地理院タイル（淡色地図）」。利用規約に従い出典を表示。登録・APIキー不要。
 maplibregl.setWorkerUrl(workerUrl);
+
+// 背景地図: OpenFreeMap（OpenStreetMap、登録・APIキー不要・利用無料）の Liberty スタイルを
+// 2D化・日本語ラベル化して使う。取得できないときは国土地理院の標準地図（ラスター）に切り替える。
+const PARKING_ATTRIBUTION = '駐車区間: <a href="https://parking-meter.jp/download" target="_blank" rel="noopener">警視庁</a>（CC BY 4.0, 加工あり）';
+const GSI_STYLE: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {
+    gsi: {
+      type: 'raster',
+      tiles: ['https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png'],
+      tileSize: 256, minzoom: 2, maxzoom: 18,
+      attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>',
+    },
+  },
+  layers: [
+    { id: 'bg', type: 'background', paint: { 'background-color': '#eef1f4' } },
+    { id: 'gsi', type: 'raster', source: 'gsi' },
+  ],
+};
+async function loadBaseStyle(): Promise<maplibregl.StyleSpecification> {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    const res = await fetch('https://tiles.openfreemap.org/styles/liberty', { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const st = (await res.json()) as maplibregl.StyleSpecification;
+    st.layers = st.layers.filter(l => l.type !== 'fill-extrusion'); // 3D建物は見づらいので外す
+    for (const l of st.layers) {
+      const layout = (l as { layout?: Record<string, unknown> }).layout;
+      if (layout?.['text-field'] && JSON.stringify(layout['text-field']).includes('name')) {
+        layout['text-field'] = ['coalesce', ['get', 'name:ja'], ['get', 'name']]; // 日本語表記を優先
+      }
+    }
+    return st;
+  } catch (e) {
+    console.warn('OpenFreeMap を読み込めないため地理院タイルを使用', e);
+    return GSI_STYLE;
+  }
+}
+const baseStyle = await loadBaseStyle();
+
 const map = new maplibregl.Map({
   container: 'map',
-  style: {
-    version: 8,
-    sources: {
-      gsi: {
-        type: 'raster',
-        tiles: ['https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png'],
-        tileSize: 256, minzoom: 2, maxzoom: 18,
-        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a> ｜ 駐車区間: <a href="https://parking-meter.jp/download" target="_blank" rel="noopener">警視庁</a>（CC BY 4.0, 加工あり）',
-      },
-    },
-    layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': '#eef1f4' } },
-      { id: 'gsi', type: 'raster', source: 'gsi' },
-    ],
-  },
+  style: baseStyle,
   center: [139.7671, 35.6812],
   zoom: 12,
-  attributionControl: { compact: true },
+  attributionControl: { compact: true, customAttribution: PARKING_ATTRIBUTION },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
@@ -76,14 +103,16 @@ map.on('load', () => {
   map.addSource('segments', { type: 'geojson', data: EMPTY_FC });
   map.addSource('point', { type: 'geojson', data: EMPTY_FC });
   map.addSource('nearest', { type: 'geojson', data: EMPTY_FC });
-  const w = (base: number) => ['interpolate', ['linear'], ['zoom'], 11, base * 0.5, 15, base, 18, base * 1.5] as unknown as number;
+  const w = (base: number) => ['interpolate', ['linear'], ['zoom'], 11, base * 0.5, 15, base, 18, base * 1.6] as unknown as number;
   map.addLayer({ id: 'seg-selected', type: 'line', source: 'segments', filter: ['==', ['get', 'selected'], true],
-    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b5cad', 'line-width': w(12), 'line-opacity': 0.35 } });
+    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b5cad', 'line-width': w(18), 'line-opacity': 0.45 } });
+  map.addLayer({ id: 'seg-casing', type: 'line', source: 'segments',
+    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': w(10), 'line-opacity': 0.95 } });
   map.addLayer({ id: 'seg-line', type: 'line', source: 'segments',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
-      'line-color': ['match', ['get', 'status'], 'open', '#1a7f37', 'unknown', '#d97706', 'excluded', '#9ca3af', '#7c8796'],
-      'line-width': w(5),
+      'line-color': ['match', ['get', 'status'], 'open', '#0a8f3c', 'unknown', '#e07b00', 'excluded', '#9ca3af', '#6b7280'],
+      'line-width': w(6),
       'line-opacity': ['match', ['get', 'status'], 'excluded', 0.5, 'closed_time', 0.6, 'closed_day', 0.6, 1],
     } });
   map.addLayer({ id: 'seg-hit', type: 'line', source: 'segments', paint: { 'line-color': '#000', 'line-width': 22, 'line-opacity': 0 } });
@@ -354,9 +383,11 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
     <div class="btnrow">
       <button class="danger" data-full="${f.id}">満車だった</button>
       <button data-fly="${f.id}" class="sm">地図で見る</button>
-      <a href="${openPointLink(nearest)}" target="_blank" rel="noopener" class="sm">地図アプリ</a>
     </div>
-    <p class="fine">線は公式データの区間です。地図アプリで開く点は区間上の目安で、1台分の枠の位置ではありません。工事休止は反映していません（<a href="${esc(state.meta?.source.suspensionPage ?? '#')}" target="_blank" rel="noopener">工事休止情報</a>）。必ず現地の標識・路面表示を確認してください。</p>
+    <div class="btnrow">
+      ${navLinks(nearest).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="nav">${esc(l.label)}</a>`).join('')}
+    </div>
+    <p class="fine">線は公式データの区間です。ナビの目的地は区間上で検索地点に近い点（目安）で、1台分の枠の位置ではありません。進入方向は現地で確認してください。工事休止は反映していません（<a href="${esc(state.meta?.source.suspensionPage ?? '#')}" target="_blank" rel="noopener">工事休止情報</a>）。必ず現地の標識・路面表示を確認してください。</p>
   </article>`;
 }
 
@@ -514,7 +545,7 @@ function renderInfo() {
       <li>「満車だった」はこの端末での今回の検索にだけ反映され、他の利用者には共有されません。</li>
       <li>位置情報はボタンを押したときだけ取得し、保存・送信しません（外部サイトのリンクを開いた場合は、その検索地点がリンク先に渡ります）。</li>
     </ul>
-    <h3>背景地図</h3><p><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院 地理院タイル（淡色地図）</a></p>`;
+    <h3>背景地図</h3><p><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>（© OpenMapTiles, Data from OpenStreetMap）。取得できない場合は<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院 地理院タイル（標準地図）</a>。</p><h3>ナビ</h3><p>「Googleマップでナビ」「Appleマップでナビ」の目的地は、区間上で検索地点に近い点（目安）です。1台分の枠の位置や進入できる方向は保証しません。</p>`;
 }
 
 void loadData();

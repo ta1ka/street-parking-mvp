@@ -18,7 +18,16 @@ export function privateParkingLinks([lng, lat]: LngLat): ExternalLink[] {
   ];
 }
 
-/** 区間付近の点を地図アプリで表示（経路・進入方向は推定しない） */
-export function openPointLink([lng, lat]: LngLat): string {
-  return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+/**
+ * 選んだ区間へナビアプリで向かうリンク（公式URL仕様のみ）。
+ * - Google マップ: Maps URLs（dir, api=1, travelmode=driving）
+ * - Apple マップ: Map Links（daddr, dirflg=d）
+ * 目的地は区間上で検索地点に最も近い点（目安）。駐車枠の位置や進入方向は保証しない。
+ */
+export function navLinks([lng, lat]: LngLat): ExternalLink[] {
+  const la = lat.toFixed(6), ln = lng.toFixed(6);
+  return [
+    { id: 'gmaps-nav', label: 'Googleマップでナビ', sub: '', url: `https://www.google.com/maps/dir/?api=1&destination=${la},${ln}&travelmode=driving` },
+    { id: 'amaps-nav', label: 'Appleマップでナビ', sub: '', url: `https://maps.apple.com/?daddr=${la},${ln}&dirflg=d` },
+  ];
 }
