@@ -23,29 +23,38 @@
   <div id="crosshair" aria-hidden="true">＋</div>
   <section id="sheet" aria-live="polite">
     <div id="planbar" aria-label="停めたい時間帯">
-      <div class="pb-row">
-        <div class="chips" role="group" aria-label="日付">
-          <button class="chip" data-day="0">今日</button><button class="chip" data-day="1">明日</button>
-        </div>
+      <button id="plan-open" class="pb-open" aria-haspopup="dialog" aria-label="停めたい時間帯を変更">
         <span id="plan-date" class="pb-date"></span>
-        <button id="plan-now" class="chip now">今すぐ</button>
-      </div>
-      <div class="pb-row pb-main">
-        <button class="step" data-shift="-10" aria-label="開始を10分早く">−</button>
-        <span class="pb-time"><small>開始</small><b id="plan-start-text"></b></span>
-        <button class="step" data-shift="10" aria-label="開始を10分遅く">＋</button>
-        <span class="pb-arrow">→</span>
-        <span class="pb-time"><small>終了</small><b id="plan-end"></b></span>
-      </div>
-      <div class="chips dur" role="group" aria-label="停める時間">
-        <button class="chip" data-dur="20">20分</button><button class="chip" data-dur="30">30分</button><button class="chip" data-dur="40">40分</button><button class="chip" data-dur="60">60分</button><button class="chip" data-dur="90">90分</button><button class="chip" data-dur="120">2時間</button>
-      </div>
+        <span class="pb-line">
+          <b id="plan-start-text"></b>
+          <span class="pb-dur"><small id="plan-dur-text"></small><i aria-hidden="true"></i></span>
+          <b id="plan-end"></b>
+        </span>
+      </button>
+      <button id="plan-search" class="pb-search">検索</button>
     </div>
     <div id="statusline"></div>
     <div id="notice" hidden></div>
     <div id="content"></div>
   </section>
   <div id="toast" role="status" hidden></div>
+  <dialog id="picker" aria-label="停めたい時間帯を選ぶ">
+    <div class="pk-head">
+      <button id="pk-now" type="button">今すぐ</button>
+      <b>停めたい時間帯</b>
+      <button id="pk-ok" type="button" class="primary">決定</button>
+    </div>
+    <div class="pk-labels"><span>日付</span><span>時</span><span>分</span><span>停める時間</span></div>
+    <div class="pk-cols">
+      <div class="drum" id="dr-day" tabindex="0" aria-label="日付"></div>
+      <div class="drum" id="dr-h" tabindex="0" aria-label="時"></div>
+      <div class="drum" id="dr-m" tabindex="0" aria-label="分"></div>
+      <div class="drum" id="dr-dur" tabindex="0" aria-label="停める時間"></div>
+      <div class="pk-hl" aria-hidden="true"></div>
+    </div>
+    <p id="pk-preview" class="pk-preview"></p>
+    <button id="pk-cancel" type="button" class="pk-cancel">キャンセル</button>
+  </dialog>
   <dialog id="info"><div id="info-body"></div><form method="dialog"><button class="primary">閉じる</button></form></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>

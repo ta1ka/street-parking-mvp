@@ -36,15 +36,28 @@ async function ctx(opts = {}) {
   await p.locator('.pin').nth(1).click().catch(() => {});
   await p.waitForTimeout(300);
   check('ピンで選択・料金表示', (await p.textContent('.pin.sel')).includes('円'));
-  await p.click('[data-dur="90"]'); await p.waitForTimeout(300);
+  // ドラム式ピッカー: 日付・時・分・停める時間（各列 40px 刻み）
+  const drum = async (id, idx) => { await p.evaluate(([i, k]) => { document.getElementById(i).scrollTop = k * 40; }, [id, idx]); await p.waitForTimeout(250); };
+  const DUR = [10, 20, 30, 40, 60, 90, 120, 180, 240];
+  check('時間帯バー（開始・時間・終了）', (await p.textContent('#plan-start-text')) === '10:00' && (await p.textContent('#plan-dur-text')) === '1時間' && (await p.textContent('#plan-end')) === '11:00');
+  await p.click('#plan-open'); await p.waitForTimeout(300);
+  check('タップでピッカーが開く', await p.evaluate(() => document.getElementById('picker').open));
+  await p.screenshot({ path: `${SHOTS}/03-picker.png` });
+  await drum('dr-dur', DUR.indexOf(90));
+  await p.click('#pk-ok'); await p.waitForTimeout(300);
   check('90分にすると最大時間超過の表示', (await p.textContent('#content')).includes('分は不可'));
-  await p.click('[data-dur="60"]'); await p.waitForTimeout(300);
-  await p.click('[data-shift="10"]'); await p.waitForTimeout(200);
-  check('＋10分で開始が10:10', (await p.textContent('#plan-start-text')) === '10:10' && (await p.textContent('#plan-end')) === '11:10');
-  await p.click('[data-day="1"]'); await p.waitForTimeout(200);
-  check('明日に切替', (await p.textContent('#plan-date')).includes('12月9日'));
-  await p.click('#plan-now'); await p.waitForTimeout(200);
-  check('今すぐで戻る', (await p.textContent('#plan-start-text')) === '10:00');
+  await p.click('#plan-open'); await p.waitForTimeout(300);
+  await drum('dr-dur', DUR.indexOf(60)); await drum('dr-m', 1);
+  check('ピッカーのプレビュー', (await p.textContent('#pk-preview')).includes('10:10 → 11:10'), await p.textContent('#pk-preview'));
+  await p.click('#pk-ok'); await p.waitForTimeout(300);
+  check('10:10開始に変更', (await p.textContent('#plan-start-text')) === '10:10' && (await p.textContent('#plan-end')) === '11:10');
+  await p.click('#plan-open'); await p.waitForTimeout(300);
+  await drum('dr-day', 1); await p.click('#pk-ok'); await p.waitForTimeout(300);
+  check('明日に切替', (await p.textContent('#plan-date')).includes('明日 12/9'), await p.textContent('#plan-date'));
+  await p.click('#plan-open'); await p.waitForTimeout(300);
+  await p.click('#pk-now'); await p.waitForTimeout(300);
+  check('今すぐで戻る', (await p.textContent('#plan-start-text')) === '10:00' && (await p.textContent('#plan-date')).includes('今すぐ'));
+  check('検索ボタン', !!(await p.$('#plan-search')));
   await p.locator('.card.compact').first().click(); await p.waitForTimeout(200);
   await p.locator(`.card.compact[data-select="${firstId}"]`).click().catch(() => {}); await p.waitForTimeout(300);
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/02-nearest.png` });
@@ -109,9 +122,9 @@ async function ctx(opts = {}) {
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/06-night.png` });
   await p.click('[data-closed]'); await p.waitForTimeout(300);
   const badge = await p.textContent('.card.selected .plan');
-  check('時間外も表示 → 「時間外（標識を確認）」', badge.includes('時間外（標識を確認）'), badge);
+  check('時間外も表示 → 公開データの規制判定', /駐車禁止|駐車可|時間外（標識を確認）/.test(badge), badge);
   check('時間外を無料と表示しない', !(await p.textContent('#content')).includes('無料で駐車可'));
-  check('時間外は「時間外（標識を確認）」', (await p.textContent('#content')).includes('時間外（標識を確認）'));
+  check('時間外に「無料で駐車可」と出さない', !(await p.textContent('#content')).includes('無料で駐車可'));
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/07-night-closed.png` });
   check('JSエラーなし(深夜)', errors.length === 0, errors.join(' | '));
   await c.close();
@@ -148,7 +161,7 @@ async function ctx(opts = {}) {
   if (await p.$('[data-closed]')) { await p.click('[data-closed]'); await p.waitForTimeout(300); }
   if ((await p.getAttribute('.card.selected', 'data-id').catch(() => null)) !== '4') { await p.click('[data-select="4"]'); await p.waitForTimeout(300); }
   const card = await p.textContent('.card.selected');
-  check('時間外の駐車禁止を表示', card.includes('駐車禁止の時間帯です（公開データ）') && card.includes('21:00〜翌1:00'), card.slice(0, 80));
+  check('時間外の駐車禁止を表示', card.includes('駐車禁止の時間帯です') && card.includes('21:00〜翌1:00'), card.slice(0, 80));
   check('出典（JARTIC）を表示', card.includes('日本道路交通情報センター'));
   await p.waitForTimeout(1200); await p.screenshot({ path: `${SHOTS}/09-prohibited.png` });
   check('JSエラーなし(駐車禁止)', errors.length === 0, errors.join(' | '));

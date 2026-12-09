@@ -136,9 +136,9 @@ describe('民間駐車場の満空（将来のAPI用）', () => {
   });
 });
 
-import { restrictionAt, restrictionDuring, restrictionInRange, ruleText, type Restriction } from '../src/restrictions';
+import { restrictionAt, restrictionDuring, restrictionSpans, ruleText, type Restriction } from '../src/restrictions';
 describe('時間外の駐車規制（公開データ）', () => {
-  const rule = (o: Partial<Restriction>): Restriction => ({ kind: '駐車禁止', key: 'k', side: 'both', windows: [{ from: null, to: null, dow: null }], excl: [], vehicleExcluded: false, unknown: null, text: null, ...o });
+  const rule = (o: Partial<Restriction>): Restriction => ({ kind: '駐車禁止', side: 'both', windows: [{ from: null, to: null, dow: null }], excl: [], vehicleExcluded: false, unknown: null, text: null, ...o });
   const WD = { dow: 2, holiday: false };
   it('終日の駐車禁止は prohibited', () => {
     expect(restrictionAt([rule({})], WD, 20 * 60).state).toBe('prohibited');
@@ -166,11 +166,37 @@ describe('時間外の駐車規制（公開データ）', () => {
     expect(restrictionAt([rule({ side: 'one' })], WD, 600).state).toBe('one_side');
     expect(restrictionAt(undefined, WD, 600).state).toBe('nodata');
   });
-  it('時間帯の途中で規制が始まれば prohibited、範囲の一部だけなら partial', () => {
+  it('時間帯の途中で規制が始まれば prohibited（partial）', () => {
     const r = [rule({ windows: [{ from: 20 * 60, to: 7 * 60, dow: null }] })];
-    expect(restrictionDuring(r, parseJstLocal('2026-12-08T19:30')!, 60, hol).state).toBe('prohibited');
+    const d = restrictionDuring(r, parseJstLocal('2026-12-08T19:30')!, 60, hol);
+    expect(d.state).toBe('prohibited');
+    expect(d.partial).toBe(true);
     expect(restrictionDuring(r, parseJstLocal('2026-12-08T19:00')!, 30, hol).state).toBe('clear');
-    expect(restrictionInRange(r, WD, 19 * 60, 1440).partial).toBe(true);
-    expect(restrictionInRange(r, WD, 0, 7 * 60).partial).toBeFalsy();
+  });
+  it('駐車可（パーキング設置）は駐車禁止の例外として優先し、指定時間外は「可能性が高い」', () => {
+    const r = [rule({ windows: [{ from: 0, to: 1440, dow: null }] }), rule({ kind: '駐車可', windows: [{ from: 0, to: 540, dow: null }] })];
+    expect(restrictionAt(r, WD, 300).state).toBe('permitted');
+    expect(restrictionAt(r, WD, 1200).state).toBe('prohibited');
+    const only = [rule({ kind: '駐車可', windows: [{ from: 0, to: 540, dow: null }] })];
+    expect(restrictionAt(only, WD, 1200).state).toBe('likely_prohibited');
+    const sp = restrictionSpans(only, WD, 1140, 1440);
+    expect(sp.map(x => [x.from, x.to, x.state])).toEqual([[1140, 1440, 'likely_prohibited']]);
+    const sp2 = restrictionSpans([rule({ kind: '駐車可', windows: [{ from: 1200, to: 1440, dow: null }] })], WD, 1140, 1440);
+    expect(sp2.map(x => [x.from, x.to, x.state])).toEqual([[1140, 1200, 'likely_prohibited'], [1200, 1440, 'permitted']]);
+  });
+  it('駐停車禁止は駐車可より優先', () => {
+    const r = [rule({ kind: '駐停車禁止', windows: [{ from: 450, to: 540, dow: null }] }), rule({ kind: '駐車可', windows: [{ from: 0, to: 540, dow: null }] })];
+    expect(restrictionAt(r, WD, 480).state).toBe('prohibited');
+    expect(restrictionAt(r, WD, 300).state).toBe('permitted');
+  });
+});
+describe('区間ごとの最大時間（20分・40分区間）', () => {
+  it('20分区間で60分を指定すると「最大20分まで」', () => {
+    const p20 = { ...base, limitMin: 20, feeYen: 100 };
+    const r = evaluatePlan(p20, at('2026-12-08T10:00'), 60, hol);
+    expect(r.kind).toBe('over_limit');
+    expect(r.headline).toContain('最大20分まで');
+    expect(r.fee).toContain('100円');
+    expect(evaluatePlan(p20, at('2026-12-08T10:00'), 20, hol).kind).toBe('ok');
   });
 });

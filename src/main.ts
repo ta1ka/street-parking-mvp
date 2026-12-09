@@ -7,7 +7,7 @@ import type { DataMeta, HolidayData, LngLat, SegmentFeature } from './types';
 import { formatDistance, midpointOfLines } from './geo';
 import { search, type Candidate, type Vehicle } from './search';
 import { evaluate, evaluatePlan, type PlanKind, type PlanResult } from './rules';
-import { restrictionDuring, restrictionInRange, ruleText, type RestrictionData, type RResult } from './restrictions';
+import { restrictionDuring, restrictionSpans, ruleText, type RestrictionData, type RResult } from './restrictions';
 import { fmtHm, fmtJst, parseJstLocal, toJst } from './time';
 import { navLinks, privateParkingLinks } from './private-parking/links';
 import { createProvider } from './private-parking/providers';
@@ -301,14 +301,19 @@ const PLAN_STATUS: Record<PlanKind, string> = { ok: 'open', over_limit: 'partial
 const PLAN_BADGE: Record<PlanKind, string> = { ok: 'open', over_limit: 'partial', runs_past_close: 'partial', closed: 'closed_time', unknown: 'unknown' };
 
 /** メーター時間外・対象外の日について、公開データの駐車禁止を重ねる（推測で「停められる」とは言わない） */
-function planWithRestriction(plan: PlanResult, f: SegmentFeature): PlanResult & { prohibited?: boolean } {
+function planWithRestriction(plan: PlanResult, f: SegmentFeature): PlanResult & { prohibited?: boolean; permitted?: boolean } {
   if (plan.kind !== 'closed') return plan;
   if (!state.restrictions) return plan;
   const r = restrictionDuring(state.restrictions.bySegment[String(f.id)], nowDate(), state.durationMin, state.holidays);
   const rules = r.rules.map(ruleText).join(' ／ ');
+  const part = r.partial ? 'を含みます' : 'です';
   switch (r.state) {
     case 'prohibited':
-      return { ...plan, prohibited: true, headline: `${r.rules.some(x => x.kind === '駐停車禁止') ? '駐停車禁止' : '駐車禁止'}の時間帯です（公開データ）`, note: `${rules}。現地の標識も確認してください` };
+      return { ...plan, prohibited: true, headline: `${r.rules.some(x => x.kind === '駐停車禁止') ? '駐停車禁止' : '駐車禁止'}の時間帯${part}`, note: `公開データ: ${rules}。現地の標識も確認してください` };
+    case 'likely_prohibited':
+      return { ...plan, prohibited: true, headline: `駐車禁止の可能性が高い時間帯${part}`, note: `公開データでは、この区間で駐車できるのは「${rules}」の時間だけです。標識を確認してください` };
+    case 'permitted':
+      return { ...plan, permitted: true, fee: '手数料なし', headline: '駐車可の時間帯です（公開データ）', note: `メーター時間外です。公開データ: ${rules}。空き状況は不明。必ず標識で確認してください` };
     case 'one_side':
       return { ...plan, headline: '時間外・道路の片側に駐車禁止あり（標識を確認）', note: `${rules}。公開データではどちら側か判別できません` };
     case 'unknown':
@@ -319,11 +324,16 @@ function planWithRestriction(plan: PlanResult, f: SegmentFeature): PlanResult & 
       return { ...plan, note: `${plan.note}。公開データではこの区間の駐車規制を照合できませんでした` };
   }
 }
-const planClass = (p: PlanResult & { prohibited?: boolean }) => (p.prohibited ? 'prohibited' : PLAN_BADGE[p.kind]);
+const planClass = (p: PlanResult & { prohibited?: boolean; permitted?: boolean }) => (p.prohibited ? 'prohibited' : p.permitted ? 'permitted' : PLAN_BADGE[p.kind]);
 
 // 候補のピン（順位・料金）。タップで吹き出しを出し、カードを選択する
 let pins: maplibregl.Marker[] = [];
 function pinPos(c: Candidate): LngLat { return c.nearest; }
+/** ピンの料金表示は区間ごとの料金／最大時間（例 100円/20分） */
+function pinFee(c: Candidate): string {
+  const p = c.feature.properties;
+  return p.feeYen != null && p.limitMin != null ? `${p.feeYen}円/${p.limitMin}分` : c.plan.fee;
+}
 function updatePins() {
   pins.forEach(m => m.remove());
   pins = [];
@@ -334,7 +344,7 @@ function updatePins() {
     el.dataset.rank = String(i);
     // 選択中の1件だけ料金と距離を出し、それ以外は順位の小さな丸にする
     el.innerHTML = sel
-      ? `<b>${i + 1}</b><span>${esc(c.plan.fee)}・${esc(formatDistance(c.distanceM).replace('直線約', ''))}</span>`
+      ? `<b>${i + 1}</b><span>${esc(pinFee(c))}・${esc(formatDistance(c.distanceM).replace('直線約', ''))}</span>`
       : `<b>${i + 1}</b>`;
     el.setAttribute('aria-label', `${i + 1}位 No.${c.feature.id} ${c.plan.fee}`);
     el.addEventListener('click', ev => {
@@ -421,22 +431,27 @@ function scheduleHtml(f: SegmentFeature): string {
   const p = f.properties;
   const OFF0 = 'メーター時間外：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）';
   const rules = state.restrictions?.bySegment[String(f.id)];
-  // 時間外の行: 公開データの駐車禁止を重ねて表示（平日は月曜・日曜休日は日曜として判定）
-  const offText = (r: RResult | null, lead = 'メーター時間外'): string => {
-    if (!state.restrictions || !r) return OFF0;
-    const list = r.rules.map(ruleText).join(' ／ ');
+  // 時間外の行: 公開データの駐車禁止・駐車可を重ね、判定が変わる時刻で行を分ける（平日は月曜・日曜休日は日曜として判定）
+  const spanText = (r: RResult): string => {
+    const list = esc(r.rules.map(ruleText).join(' ／ '));
     switch (r.state) {
-      case 'prohibited': return r.partial
-        ? `${lead}：<b class="ng">駐車禁止の時間あり</b>（${esc(list)}）`
-        : `${lead}：<b class="ng">${r.rules.some(x => x.kind === '駐停車禁止') ? '駐停車禁止' : '駐車禁止'}</b>（公開データ）`;
-      case 'one_side': return `${lead}：道路の片側に駐車禁止あり（${esc(list)}）`;
-      case 'unknown': return `${lead}：公開データの規制を自動判定できません（${esc(list)}）。標識を確認`;
-      case 'clear': return `${lead}：手数料なし。公開データでは駐車禁止の規制なし（標識を確認）`;
-      default: return `${lead}：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）。公開データでは規制を照合できない区間です`;
+      case 'prohibited': return `<b class="ng">${r.rules.some(x => x.kind === '駐停車禁止') ? '駐停車禁止' : '駐車禁止'}</b><small>${list}</small>`;
+      case 'likely_prohibited': return `<b class="ng">駐車禁止の可能性が高い</b><small>駐車可の指定時間外</small>`;
+      case 'permitted': return `<b class="okp">駐車可</b><small>手数料なし・${list}</small>`;
+      case 'one_side': return `道路の片側に駐車禁止<small>${list}</small>`;
+      case 'unknown': return `要確認<small>${list}</small>`;
+      case 'clear': return `公開データでは駐車禁止の規制なし<small>標識を確認</small>`;
+      default: return `${OFF0}<small>公開データでは規制を照合できない区間です</small>`;
     }
   };
   const WEEKDAY = { dow: 1, holiday: false }, SUNDAY = { dow: 0, holiday: false };
-  const offRow = (a: number, b: number) => `<li class="off"><span class="t">${fmtHm(a)}〜${b === 1440 ? '24:00' : fmtHm(b)}</span><span>${offText(rules ? restrictionInRange(rules, WEEKDAY, a, b) : { state: 'nodata', rules: [] })}</span></li>`;
+  const hm24 = (m: number) => (m === 1440 ? '24:00' : fmtHm(m));
+  const offRows = (d: typeof WEEKDAY, a: number, b: number, label = ''): string[] => {
+    if (!state.restrictions) return [`<li class="off"><span class="t">${label || `${fmtHm(a)}〜${hm24(b)}`}</span><span>${label ? '終日メーター対象外：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）' : OFF0}</span></li>`];
+    const spans = restrictionSpans(rules, d, a, b);
+    return spans.map(sp => `<li class="off ${sp.state}"><span class="t">${label ? `${esc(label)}<br>` : ''}${fmtHm(sp.from)}〜${hm24(sp.to)}</span><span>${spanText(sp)}</span></li>`);
+  };
+  const offRow = (a: number, b: number) => offRows(WEEKDAY, a, b).join('');
   const feeRule = `${p.feeYen != null ? p.feeYen.toLocaleString() + '円' : '料金不明'}／最大${p.limitMin != null ? p.limitMin + '分' : '時間不明'}（先払い・延長不可）`;
   const rows: string[] = [];
   if (!p.hours) {
@@ -451,7 +466,7 @@ function scheduleHtml(f: SegmentFeature): string {
   if (p.r1 === 'SUN_HOL') days.push('日曜・休日');
   if (p.r1 === 'SAT_SUN_HOL') days.push('土曜・日曜・休日');
   if (p.r2 === 'JAN1_3') days.push('1月1日〜3日');
-  const dayRow = days.length ? `<li class="off"><span class="t">${esc(days.join('、'))}</span><span>${state.restrictions ? offText(rules ? restrictionInRange(rules, SUNDAY, 0, 1440) : { state: 'nodata', rules: [] }, '終日メーター対象外') : '終日メーター対象外：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）'}</span></li>` : '';
+  const dayRow = days.length ? offRows(SUNDAY, 0, 1440, days.join('、')).join('') : '';
   const unk = p.r1 === 'UNKNOWN' || p.r2 === 'UNKNOWN' ? `<li><span class="t">要確認</span><span>${esc([p.r1Text, p.r2Text].filter(Boolean).join('、'))}</span></li>` : '';
   const weekdayLabel = p.r1 === 'SAT_SUN_HOL' ? '平日' : p.r1 === 'SUN_HOL' ? '月〜土（休日を除く）' : '毎日';
   const rs = state.restrictions;
@@ -701,34 +716,106 @@ function dayOffset(d: Date): number {
   const a = toJst(d), b = toJst(realNow());
   return Math.round((Date.UTC(a.y, a.m - 1, a.d) - Date.UTC(b.y, b.m - 1, b.d)) / 86400000);
 }
+const durText = (m: number) => (m % 60 === 0 ? `${m / 60}時間` : m > 60 ? `${Math.floor(m / 60)}時間${m % 60}分` : `${m}分`);
 function syncPlanBar() {
   const st = toJst(nowDate());
   const endMin = st.minutes + state.durationMin;
   $('plan-start-text').textContent = fmtHm(st.minutes);
   $('plan-end').textContent = endMin >= 1440 ? `翌${fmtHm(endMin - 1440)}` : fmtHm(endMin);
-  $('plan-date').textContent = `${st.m}月${st.d}日(${DOW_JA[st.dow]})`;
+  $('plan-dur-text').textContent = durText(state.durationMin);
   const off = dayOffset(nowDate());
-  document.querySelectorAll<HTMLButtonElement>('#planbar [data-day]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.day) === off)));
-  document.querySelectorAll<HTMLButtonElement>('#planbar [data-dur]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.dur) === state.durationMin)));
-  $('plan-now').setAttribute('aria-pressed', String(state.planStart == null));
+  $('plan-date').textContent = `${off === 0 ? '今日' : off === 1 ? '明日' : ''} ${st.m}/${st.d}(${DOW_JA[st.dow]})${state.planStart == null ? '・今すぐ' : ''}`.trim();
 }
 function onPlanChange() {
   recompute(); render(); updateMap(); syncPlanBar();
 }
-$('planbar').addEventListener('click', e => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>('button');
-  if (!t) return;
-  if (t.id === 'plan-now') { state.planStart = null; }
-  else if (t.dataset.dur) { state.durationMin = Number(t.dataset.dur); }
-  else if (t.dataset.shift) {
-    const base = state.planStart ?? roundTo10(realNow());
-    const next = new Date(base.getTime() + Number(t.dataset.shift) * 60000);
-    state.planStart = next.getTime() <= realNow().getTime() ? null : next; // 過去にはしない（今すぐに戻す）
-  } else if (t.dataset.day) {
-    const cur = state.planStart ?? roundTo10(realNow());
-    const target = new Date(cur.getTime() + (Number(t.dataset.day) - dayOffset(cur)) * 86400000);
-    state.planStart = target.getTime() <= realNow().getTime() ? null : target;
-  } else return;
+
+// ---- ドラム式ピッカー（日付・時・分・停める時間） ----
+const ITEM_H = 40;
+const DUR_OPTIONS = [10, 20, 30, 40, 60, 90, 120, 180, 240];
+const MIN_OPTIONS = [0, 10, 20, 30, 40, 50];
+interface Drum { el: HTMLElement; values: number[]; labels: string[] }
+const drums: Record<'day' | 'h' | 'm' | 'dur', Drum> = {
+  day: { el: $('dr-day'), values: [], labels: [] },
+  h: { el: $('dr-h'), values: [...Array(24).keys()], labels: [...Array(24).keys()].map(h => String(h)) },
+  m: { el: $('dr-m'), values: MIN_OPTIONS, labels: MIN_OPTIONS.map(m => String(m).padStart(2, '0')) },
+  dur: { el: $('dr-dur'), values: DUR_OPTIONS, labels: DUR_OPTIONS.map(durText) },
+};
+function fillDrum(d: Drum) {
+  d.el.innerHTML = `<div class="pad"></div>${d.labels.map((l, i) => `<div class="it" data-i="${i}">${esc(l)}</div>`).join('')}<div class="pad"></div>`;
+}
+const drumIndex = (d: Drum) => Math.max(0, Math.min(d.values.length - 1, Math.round(d.el.scrollTop / ITEM_H)));
+function setDrum(d: Drum, value: number) {
+  let i = d.values.indexOf(value);
+  if (i < 0) i = d.values.reduce((best, v, k) => (Math.abs(v - value) < Math.abs(d.values[best] - value) ? k : best), 0);
+  d.el.scrollTop = i * ITEM_H;
+  markDrum(d);
+}
+function markDrum(d: Drum) {
+  const i = drumIndex(d);
+  d.el.querySelectorAll<HTMLElement>('.it').forEach(x => x.classList.toggle('cur', Number(x.dataset.i) === i));
+}
+/** ピッカーの値 → 開始時刻（日本時間）。今日の0時（JST）からの分で組み立てる */
+function pickerStart(): Date {
+  const today = toJst(realNow());
+  const midnight = realNow().getTime() - today.minutes * 60000 - (realNow().getTime() % 60000);
+  return new Date(midnight + drums.day.values[drumIndex(drums.day)] * 86400000 + (drums.h.values[drumIndex(drums.h)] * 60 + drums.m.values[drumIndex(drums.m)]) * 60000);
+}
+function updatePreview() {
+  Object.values(drums).forEach(markDrum);
+  const st = pickerStart();
+  const dur = drums.dur.values[drumIndex(drums.dur)];
+  const past = st.getTime() < roundTo10(realNow()).getTime() - 10 * 60000;
+  const j = toJst(st), e = toJst(new Date(st.getTime() + dur * 60000));
+  $('pk-preview').textContent = past ? '過去の時刻です。決定すると「今すぐ」になります' : `${j.m}/${j.d}(${DOW_JA[j.dow]}) ${fmtHm(j.minutes)} → ${e.d !== j.d ? '翌' : ''}${fmtHm(e.minutes)}（${durText(dur)}）`;
+}
+function openPicker() {
+  drums.day.values = [0, 1, 2, 3, 4, 5, 6];
+  drums.day.labels = drums.day.values.map(k => {
+    const t = toJst(new Date(realNow().getTime() + k * 86400000));
+    return `${k === 0 ? '今日' : k === 1 ? '明日' : ''} ${t.m}/${t.d}(${DOW_JA[t.dow]})`.trim();
+  });
+  Object.values(drums).forEach(fillDrum);
+  const st = state.planStart ?? roundTo10(realNow());
+  const j = toJst(st);
+  ($('picker') as HTMLDialogElement).showModal();
+  setDrum(drums.day, dayOffset(st));
+  setDrum(drums.h, Math.floor(j.minutes / 60));
+  setDrum(drums.m, Math.floor((j.minutes % 60) / 10) * 10);
+  setDrum(drums.dur, state.durationMin);
+  updatePreview();
+}
+Object.values(drums).forEach(d => {
+  let t = 0;
+  d.el.addEventListener('scroll', () => { clearTimeout(t); t = window.setTimeout(updatePreview, 80); });
+  d.el.addEventListener('click', e => {
+    const it = (e.target as HTMLElement).closest<HTMLElement>('.it');
+    if (it) { d.el.scrollTo({ top: Number(it.dataset.i) * ITEM_H, behavior: 'smooth' }); }
+  });
+  d.el.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    d.el.scrollTop = (drumIndex(d) + (e.key === 'ArrowUp' ? -1 : 1)) * ITEM_H;
+  });
+});
+$('plan-open').addEventListener('click', openPicker);
+$('pk-cancel').addEventListener('click', () => ($('picker') as HTMLDialogElement).close());
+$('pk-now').addEventListener('click', () => {
+  ($('picker') as HTMLDialogElement).close();
+  state.planStart = null;
+  state.durationMin = drums.dur.values[drumIndex(drums.dur)];
   onPlanChange();
+});
+$('pk-ok').addEventListener('click', () => {
+  const st = pickerStart();
+  state.durationMin = drums.dur.values[drumIndex(drums.dur)];
+  state.planStart = st.getTime() <= realNow().getTime() ? null : st; // 過去・現在は「今すぐ」
+  ($('picker') as HTMLDialogElement).close();
+  onPlanChange();
+});
+// 検索: 地点があればその地点で、なければ地図の中心で探す
+$('plan-search').addEventListener('click', () => {
+  if (state.point) { recompute(); render(); updateMap(); fitToResults(); }
+  else $('btn-center').click();
 });
 syncPlanBar();
