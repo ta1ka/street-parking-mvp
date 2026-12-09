@@ -28,7 +28,7 @@ async function ctx(opts = {}) {
   check('現在地取得後に最寄りカード', !!firstId, `No.${firstId} ${firstDist}`);
   check('距離は直線約表記', /直線約/.test(firstDist));
   check('満空不明の表示', (await p.textContent('.card.selected')).includes('満空不明'));
-  check('料金スケジュール表示', (await p.textContent('.card.selected .sched')).includes('手数料はかかりませんが'));
+  check('料金スケジュール表示', (await p.textContent('.card.selected .sched')).includes('料金と時間帯'));
   const compact = await p.$$('.card.compact');
   check('次点カードも表示', compact.length >= 2, `次点${compact.length}件`);
   check('時間帯の判定「停められます」と料金', (await p.textContent('.card.selected .plan')).includes('停められます') && (await p.textContent('.card.selected .planfee')).includes('円'));
@@ -137,6 +137,21 @@ async function ctx(opts = {}) {
   check('範囲拡大後も壊れない', !!(await p.$('.empty')));
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/09-outside.png` });
   check('JSエラーなし(都外)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
+// 7) 時間外の駐車禁止（公開データ照合）: No.4 は 21:00〜翌1:00 駐車禁止
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.671231, longitude: 139.760509, accuracy: 10 }, permissions: ['geolocation'] });
+  await p.goto(BASE + '?at=2026-12-08T22:00');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.empty, .card');
+  if (await p.$('[data-closed]')) { await p.click('[data-closed]'); await p.waitForTimeout(300); }
+  if ((await p.getAttribute('.card.selected', 'data-id').catch(() => null)) !== '4') { await p.click('[data-select="4"]'); await p.waitForTimeout(300); }
+  const card = await p.textContent('.card.selected');
+  check('時間外の駐車禁止を表示', card.includes('駐車禁止の時間帯です（公開データ）') && card.includes('21:00〜翌1:00'), card.slice(0, 80));
+  check('出典（JARTIC）を表示', card.includes('日本道路交通情報センター'));
+  await p.waitForTimeout(1200); await p.screenshot({ path: `${SHOTS}/09-prohibited.png` });
+  check('JSエラーなし(駐車禁止)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
 // 6) データ欠損

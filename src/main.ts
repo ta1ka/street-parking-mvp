@@ -6,7 +6,8 @@ import './style.css';
 import type { DataMeta, HolidayData, LngLat, SegmentFeature } from './types';
 import { formatDistance, midpointOfLines } from './geo';
 import { search, type Candidate, type Vehicle } from './search';
-import { evaluate, evaluatePlan, type PlanKind } from './rules';
+import { evaluate, evaluatePlan, type PlanKind, type PlanResult } from './rules';
+import { restrictionDuring, restrictionInRange, ruleText, type RestrictionData, type RResult } from './restrictions';
 import { fmtHm, fmtJst, parseJstLocal, toJst } from './time';
 import { navLinks, privateParkingLinks } from './private-parking/links';
 import { createProvider } from './private-parking/providers';
@@ -20,6 +21,7 @@ const state = {
   features: [] as SegmentFeature[],
   meta: null as DataMeta | null,
   holidays: { dates: [], coverage: null } as HolidayData,
+  restrictions: null as RestrictionData | null, // 公開データ（JARTIC）から照合した駐車禁止等。読めなければ null
   point: null as LngLat | null,
   pointSource: null as PointSource | null,
   accuracyM: null as number | null,
@@ -50,7 +52,7 @@ maplibregl.setWorkerUrl(workerUrl);
 
 // 背景地図: OpenFreeMap（OpenStreetMap、登録・APIキー不要・利用無料）の Liberty スタイルを
 // 2D化・日本語ラベル化して使う。取得できないときは国土地理院の標準地図（ラスター）に切り替える。
-const PARKING_ATTRIBUTION = '駐車区間: <a href="https://parking-meter.jp/download" target="_blank" rel="noopener">警視庁</a>（CC BY 4.0, 加工あり）';
+const PARKING_ATTRIBUTION = '駐車区間: <a href="https://parking-meter.jp/download" target="_blank" rel="noopener">警視庁</a>（CC BY 4.0, 加工あり）| 駐車規制: <a href="https://www.jartic.or.jp/service/opendata/" target="_blank" rel="noopener">JARTIC 交通規制情報</a>を加工して作成';
 const GSI_STYLE: maplibregl.StyleSpecification = {
   version: 8,
   sources: {
@@ -156,6 +158,8 @@ async function loadData() {
       fetch('data/meta.json').then(r => { if (!r.ok) throw new Error(`meta ${r.status}`); return r.json(); }),
       fetch('data/holidays.json').then(r => (r.ok ? r.json() : { dates: [], coverage: null })),
     ]);
+    // 駐車禁止の照合データは任意（無くても動く）
+    state.restrictions = await fetch('data/restrictions.json').then(r => (r.ok ? r.json() : null)).catch(() => null);
     state.features = seg.features;
     state.meta = meta;
     state.holidays = hol;
@@ -296,6 +300,27 @@ function setPickMode(on: boolean) {
 const PLAN_STATUS: Record<PlanKind, string> = { ok: 'open', over_limit: 'partial', runs_past_close: 'partial', closed: 'closed_time', unknown: 'unknown' };
 const PLAN_BADGE: Record<PlanKind, string> = { ok: 'open', over_limit: 'partial', runs_past_close: 'partial', closed: 'closed_time', unknown: 'unknown' };
 
+/** メーター時間外・対象外の日について、公開データの駐車禁止を重ねる（推測で「停められる」とは言わない） */
+function planWithRestriction(plan: PlanResult, f: SegmentFeature): PlanResult & { prohibited?: boolean } {
+  if (plan.kind !== 'closed') return plan;
+  if (!state.restrictions) return plan;
+  const r = restrictionDuring(state.restrictions.bySegment[String(f.id)], nowDate(), state.durationMin, state.holidays);
+  const rules = r.rules.map(ruleText).join(' ／ ');
+  switch (r.state) {
+    case 'prohibited':
+      return { ...plan, prohibited: true, headline: `${r.rules.some(x => x.kind === '駐停車禁止') ? '駐停車禁止' : '駐車禁止'}の時間帯です（公開データ）`, note: `${rules}。現地の標識も確認してください` };
+    case 'one_side':
+      return { ...plan, headline: '時間外・道路の片側に駐車禁止あり（標識を確認）', note: `${rules}。公開データではどちら側か判別できません` };
+    case 'unknown':
+      return { ...plan, note: `${plan.note}。公開データの規制は自動判定できません（${rules}）` };
+    case 'clear':
+      return { ...plan, headline: '時間外・公開データでは駐車禁止の規制なし（標識を確認）', note: '交差点付近など法令による駐車禁止や、データに無い規制があり得ます。停められることを保証するものではありません' };
+    default:
+      return { ...plan, note: `${plan.note}。公開データではこの区間の駐車規制を照合できませんでした` };
+  }
+}
+const planClass = (p: PlanResult & { prohibited?: boolean }) => (p.prohibited ? 'prohibited' : PLAN_BADGE[p.kind]);
+
 // 候補のピン（順位・料金）。タップで吹き出しを出し、カードを選択する
 let pins: maplibregl.Marker[] = [];
 function pinPos(c: Candidate): LngLat { return c.nearest; }
@@ -305,7 +330,7 @@ function updatePins() {
   state.candidates.slice(0, 10).forEach((c, i) => {
     const sel = c.feature.id === state.selectedId;
     const el = document.createElement('button');
-    el.className = `pin ${PLAN_BADGE[c.plan.kind]} ${sel ? 'sel' : ''}`;
+    el.className = `pin ${planClass(planWithRestriction(c.plan, c.feature))} ${sel ? 'sel' : ''}`;
     el.dataset.rank = String(i);
     // 選択中の1件だけ料金と距離を出し、それ以外は順位の小さな丸にする
     el.innerHTML = sel
@@ -394,25 +419,46 @@ const min = (v: number | null) => (v == null ? '不明（標識で確認）' : `
 /** 1日の料金スケジュール（公式データの条件をそのまま時間帯に展開） */
 function scheduleHtml(f: SegmentFeature): string {
   const p = f.properties;
-  const OFF = 'メーター時間外：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）';
+  const OFF0 = 'メーター時間外：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）';
+  const rules = state.restrictions?.bySegment[String(f.id)];
+  // 時間外の行: 公開データの駐車禁止を重ねて表示（平日は月曜・日曜休日は日曜として判定）
+  const offText = (r: RResult | null, lead = 'メーター時間外'): string => {
+    if (!state.restrictions || !r) return OFF0;
+    const list = r.rules.map(ruleText).join(' ／ ');
+    switch (r.state) {
+      case 'prohibited': return r.partial
+        ? `${lead}：<b class="ng">駐車禁止の時間あり</b>（${esc(list)}）`
+        : `${lead}：<b class="ng">${r.rules.some(x => x.kind === '駐停車禁止') ? '駐停車禁止' : '駐車禁止'}</b>（公開データ）`;
+      case 'one_side': return `${lead}：道路の片側に駐車禁止あり（${esc(list)}）`;
+      case 'unknown': return `${lead}：公開データの規制を自動判定できません（${esc(list)}）。標識を確認`;
+      case 'clear': return `${lead}：手数料なし。公開データでは駐車禁止の規制なし（標識を確認）`;
+      default: return `${OFF0}。公開データでは規制を照合できない区間です`;
+    }
+  };
+  const WEEKDAY = { dow: 1, holiday: false }, SUNDAY = { dow: 0, holiday: false };
+  const offRow = (a: number, b: number) => `<li class="off"><span class="t">${fmtHm(a)}〜${b === 1440 ? '24:00' : fmtHm(b)}</span><span>${offText(rules ? restrictionInRange(rules, WEEKDAY, a, b) : { state: 'nodata', rules: [] })}</span></li>`;
   const feeRule = `${p.feeYen != null ? p.feeYen.toLocaleString() + '円' : '料金不明'}／最大${p.limitMin != null ? p.limitMin + '分' : '時間不明'}（先払い・延長不可）`;
   const rows: string[] = [];
   if (!p.hours) {
     rows.push(`<li><span class="t">終日</span><span>利用時間が不明です（標識で確認）</span></li>`);
   } else {
     const [a, b] = p.hours;
-    if (a > 0) rows.push(`<li class="off"><span class="t">0:00〜${fmtHm(a)}</span><span>${OFF}</span></li>`);
+    if (a > 0) rows.push(offRow(0, a));
     rows.push(`<li class="on"><span class="t">${fmtHm(a)}〜${fmtHm(b)}</span><span><b>${esc(feeRule)}</b></span></li>`);
-    if (b < 1440) rows.push(`<li class="off"><span class="t">${fmtHm(b)}〜24:00</span><span>${OFF}</span></li>`);
+    if (b < 1440) rows.push(offRow(b, 1440));
   }
   const days: string[] = [];
   if (p.r1 === 'SUN_HOL') days.push('日曜・休日');
   if (p.r1 === 'SAT_SUN_HOL') days.push('土曜・日曜・休日');
   if (p.r2 === 'JAN1_3') days.push('1月1日〜3日');
-  const dayRow = days.length ? `<li class="off"><span class="t">${esc(days.join('、'))}</span><span>終日メーター対象外：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）</span></li>` : '';
+  const dayRow = days.length ? `<li class="off"><span class="t">${esc(days.join('、'))}</span><span>${state.restrictions ? offText(rules ? restrictionInRange(rules, SUNDAY, 0, 1440) : { state: 'nodata', rules: [] }, '終日メーター対象外') : '終日メーター対象外：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）'}</span></li>` : '';
   const unk = p.r1 === 'UNKNOWN' || p.r2 === 'UNKNOWN' ? `<li><span class="t">要確認</span><span>${esc([p.r1Text, p.r2Text].filter(Boolean).join('、'))}</span></li>` : '';
   const weekdayLabel = p.r1 === 'SAT_SUN_HOL' ? '平日' : p.r1 === 'SUN_HOL' ? '月〜土（休日を除く）' : '毎日';
-  return `<section class="sched"><h3>料金と時間帯（${weekdayLabel}）</h3><ul>${rows.join('')}</ul>${dayRow || unk ? `<ul>${dayRow}${unk}</ul>` : ''}</section>`;
+  const rs = state.restrictions;
+  const ruleList = rs && rules?.length
+    ? `<div class="rules"><b>この区間に重なる駐車規制（公開データ・参考）</b><ul>${rules.map(r => `<li>${esc(ruleText(r))}</li>`).join('')}</ul></div>` : '';
+  const srcNote = rs ? `<p class="fine">駐車規制は${esc(rs.source.publisher)}「${esc(rs.source.name)}」（${esc(rs.source.dataMonth ?? '')}版）を加工して照合した参考情報です。区間の近くの規制を位置で突き合わせているため、道路の反対側の規制を含むことがあります。交差点付近など法令による駐車禁止はデータにありません。</p>` : '';
+  return `<section class="sched"><h3>料金と時間帯（${weekdayLabel}）</h3><ul>${rows.join('')}</ul>${dayRow || unk ? `<ul>${dayRow}${unk}</ul>` : ''}${ruleList}${srcNote}</section>`;
 }
 
 function closedDaysText(f: SegmentFeature) {
@@ -429,13 +475,14 @@ function closedDaysText(f: SegmentFeature) {
 function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, selected: boolean, afterFull = false): string {
   const p = f.properties;
   const ev = c?.evaluation ?? evaluate(p, toJst(nowDate()), state.holidays);
-  const plan = c?.plan ?? evaluatePlan(p, toJst(nowDate()), state.durationMin, state.holidays);
+  const plan0 = c?.plan ?? evaluatePlan(p, toJst(nowDate()), state.durationMin, state.holidays);
+  const plan = plan0 ? planWithRestriction(plan0, f) : plan0;
   const rankLabel = idx === 0 ? `<span class="rank">${afterFull ? '次の候補' : '最寄り'}</span>` : idx != null ? `<span class="rank next">${idx + 1}番目</span>` : `<span class="rank next">${state.point ? '候補外' : '選択中'}</span>`;
   const dist = c ? formatDistance(c.distanceM) : '';
   if (!selected) {
     return `<div class="card compact" data-select="${f.id}" role="button" tabindex="0" aria-label="No.${f.id}を選択">
       ${rankLabel}<div class="grow"><b>${esc(dist)}</b> ・ No.${f.id} ${esc(p.kind ?? '')}<br>
-      ${c ? `<span class="badge ${PLAN_BADGE[c.plan.kind]}">${esc(c.plan.headline)}</span>` : `<span class="badge ${ev.status}">${esc(ev.label)}</span>`} <span class="detail">${yen(p.feeYen)}/${min(p.limitMin)}</span></div><span aria-hidden="true">›</span></div>`;
+      ${c ? (() => { const pl = planWithRestriction(c.plan, f); return `<span class="badge ${planClass(pl)}">${esc(pl.headline)}</span>`; })() : `<span class="badge ${ev.status}">${esc(ev.label)}</span>`} <span class="detail">${yen(p.feeYen)}/${min(p.limitMin)}</span></div><span aria-hidden="true">›</span></div>`;
   }
   const extras = [
     p.cargo ? '<span class="badge occ">貨物車用の枠あり</span>' : '',
@@ -446,7 +493,7 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
   const nearest = c?.nearest ?? midpointOfLines(f.geometry.coordinates);
   return `<article class="card selected" data-id="${f.id}">
     <h2>${rankLabel}<span class="dist">${esc(dist)}</span><span class="badge occ">満空不明</span></h2>
-    ${plan ? `<div class="plan ${PLAN_BADGE[plan.kind]}"><div class="planhead"><span class="planfee">${esc(plan.fee)}</span><span class="planwhen">${esc(planRangeText())}</span></div><b>${esc(plan.headline)}</b><div class="detail">${esc(plan.note)}</div></div>` : ''}
+    ${plan ? `<div class="plan ${planClass(plan)}"><div class="planhead"><span class="planfee">${esc(plan.fee)}</span><span class="planwhen">${esc(planRangeText())}</span></div><b>${esc(plan.headline)}</b><div class="detail">${esc(plan.note)}</div></div>` : ''}
     <p class="detail">${esc(ev.detail)}</p>
     ${scheduleHtml(f)}
     <dl class="facts">
@@ -620,6 +667,10 @@ function renderInfo() {
     区間数: ${m.counts.segments}（${m.dataset === 'demo' ? '<b>デモデータ</b>' : '公式データ'}）</p>
     <h3>加工内容</h3><ul>${m.processing.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
     ${m.notes.length ? `<h3>備考</h3><ul>${m.notes.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+    ${state.restrictions ? `<h3>駐車規制（時間外の駐車禁止）</h3><p>出典：「${esc(state.restrictions.source.name)}」（${esc(state.restrictions.source.publisher)}）（<a href="${esc(state.restrictions.source.page)}" target="_blank" rel="noopener">${esc(state.restrictions.source.page)}</a>）（${esc(state.restrictions.source.usedOn ?? '')}に利用）を加工して作成。データの版: ${esc(state.restrictions.source.dataMonth ?? '不明')}。<a href="${esc(state.restrictions.source.terms)}" target="_blank" rel="noopener">利用規約</a></p>
+    <ul><li>照合方法: ${esc(state.restrictions.method)}。照合できたのは ${state.restrictions.counts.segmentsWithRules} / ${m.counts.segments} 区間です。</li>
+    <li>片側だけの規制は、データ上どちら側か分からないため「片側のみ（どちら側か不明）」と表示します。</li>
+    <li>規制が見つからない場合も「停められる」とは表示しません。交差点・横断歩道付近など法令による駐車禁止はデータにありません。</li></ul>` : ''}
     <h3>祝日</h3><p>${esc(m.holidays.source?.name ?? '祝日データなし')}。判定できる範囲: ${esc(m.holidays.coverage ? `${m.holidays.coverage.from}〜${m.holidays.coverage.to}` : 'なし')}。範囲外の日は「要確認」と表示します。</p>
     <h3>表示の意味</h3><ul>
       <li>「案内上の利用時間内」は公式データの利用時間・曜日条件を日本時間で判定したものです。空車かどうかは分かりません（満空不明）。</li>

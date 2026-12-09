@@ -120,3 +120,11 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
 .sched li.on { background:#ecfdf3; }
 .sched li.on b { font-size:13px; }
 .sched li.off { background:#f8fafc; color:#4b5563; }
+/* 公開データ上の駐車禁止（時間外） */
+.badge.prohibited { color:var(--red); border-color:var(--red); background:#fef2f2; }
+.plan.prohibited { background:#fef2f2; border-color:#fecaca; }
+.pin.prohibited { background:#4b5563; --pin:#4b5563; }
+.sched .ng { color:var(--red); }
+.sched .rules { font-size:12px; margin:6px 0 2px; }
+.sched .rules ul { border:none; margin:2px 0 0; padding-left:16px; list-style:disc; }
+.sched .rules li { display:list-item; border:none; padding:1px 0; }

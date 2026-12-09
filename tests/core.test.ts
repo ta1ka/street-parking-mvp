@@ -135,3 +135,42 @@ describe('民間駐車場の満空（将来のAPI用）', () => {
     expect(l[1].url).toContain('sll=35.671700,139.767100');
   });
 });
+
+import { restrictionAt, restrictionDuring, restrictionInRange, ruleText, type Restriction } from '../src/restrictions';
+describe('時間外の駐車規制（公開データ）', () => {
+  const rule = (o: Partial<Restriction>): Restriction => ({ kind: '駐車禁止', key: 'k', side: 'both', windows: [{ from: null, to: null, dow: null }], excl: [], vehicleExcluded: false, unknown: null, text: null, ...o });
+  const WD = { dow: 2, holiday: false };
+  it('終日の駐車禁止は prohibited', () => {
+    expect(restrictionAt([rule({})], WD, 20 * 60).state).toBe('prohibited');
+  });
+  it('日をまたぐ時間帯（21:00〜1:00）', () => {
+    const r = [rule({ windows: [{ from: 1260, to: 60, dow: null }] })];
+    expect(restrictionAt(r, WD, 1300).state).toBe('prohibited');
+    expect(restrictionAt(r, WD, 30).state).toBe('prohibited');
+    expect(restrictionAt(r, WD, 1200).state).toBe('clear');
+    expect(ruleText(r[0])).toContain('21:00〜翌1:00');
+  });
+  it('日曜・休日を除く', () => {
+    const r = [rule({ excl: [{ from: null, to: null, dow: 3, vehicle: false }] })];
+    expect(restrictionAt(r, { dow: 0, holiday: false }, 600).state).toBe('clear');
+    expect(restrictionAt(r, { dow: 1, holiday: true }, 600).state).toBe('clear');
+    expect(restrictionAt(r, { dow: 1, holiday: null }, 600).state).toBe('unknown');
+    expect(restrictionAt(r, WD, 600).state).toBe('prohibited');
+  });
+  it('車両限定の除外が当たる日は要確認', () => {
+    const r = [rule({ excl: [{ from: null, to: null, dow: 3, vehicle: true }], vehicleExcluded: true })];
+    expect(restrictionAt(r, { dow: 0, holiday: false }, 600).state).toBe('unknown');
+    expect(restrictionAt(r, WD, 600).state).toBe('prohibited');
+  });
+  it('片側規制だけなら one_side、データなしは nodata（停められるとは言わない）', () => {
+    expect(restrictionAt([rule({ side: 'one' })], WD, 600).state).toBe('one_side');
+    expect(restrictionAt(undefined, WD, 600).state).toBe('nodata');
+  });
+  it('時間帯の途中で規制が始まれば prohibited、範囲の一部だけなら partial', () => {
+    const r = [rule({ windows: [{ from: 20 * 60, to: 7 * 60, dow: null }] })];
+    expect(restrictionDuring(r, parseJstLocal('2026-12-08T19:30')!, 60, hol).state).toBe('prohibited');
+    expect(restrictionDuring(r, parseJstLocal('2026-12-08T19:00')!, 30, hol).state).toBe('clear');
+    expect(restrictionInRange(r, WD, 19 * 60, 1440).partial).toBe(true);
+    expect(restrictionInRange(r, WD, 0, 7 * 60).partial).toBeFalsy();
+  });
+});
