@@ -236,3 +236,32 @@ describe('報告フォームと修正データ', () => {
     expect(toRestriction({ kind: '駐車禁止', from: '19:00', to: '24:00', days: '日曜・休日を除く' }).excl[0].dow).toBe(3);
   });
 });
+// @ts-expect-error JSファイル（Cloudflare Workers 用）
+import worker, { sanitize, issueOf } from '../server/report-worker.js';
+describe('報告の受け口（Worker）', () => {
+  const rep = { v: 1, segment: 13, what: 'offhours', when: '12/9 20:00', shown: 'x', rules: [{ kind: '駐車可', from: '20:00', to: '23:50', days: '毎日' }, { kind: 'ハック', from: '1', to: '2', days: '毎日' }], limitMin: null, feeYen: null, hours: null, note: '連絡 a@b.com https://evil.example', how: '現地', seenOn: '' };
+  it('不正な値を落とし、本文はサーバーで組み立てる', () => {
+    const r = sanitize(rep)!;
+    expect(r.rules.length).toBe(1);
+    expect(r.note).not.toMatch(/a@b\.com|evil/);
+    const { title, body } = issueOf(r);
+    expect(title).toBe('判定の間違い: 区間No.13（時間外に停められるか）');
+    expect(parseReport(body)?.segment).toBe(13);
+    expect(sanitize({ ...rep, segment: 'x' })).toBeNull();
+    expect(sanitize({ ...rep, rules: [], note: '' })).toBeNull();
+  });
+  it('許可していない送信元は拒否、正しい送信はGitHubに渡す', async () => {
+    const env = { GITHUB_TOKEN: 't' };
+    const bad = await worker.fetch(new Request('https://w.example', { method: 'POST', headers: { origin: 'https://evil.example', 'content-type': 'application/json' }, body: '{}' }), env);
+    expect(bad.status).toBe(403);
+    const calls: { url: string; init: RequestInit }[] = [];
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return new Response(JSON.stringify({ number: 7 }), { status: 201 }); }) as typeof fetch;
+    try {
+      const ok = await worker.fetch(new Request('https://w.example', { method: 'POST', headers: { origin: 'https://ta1ka.github.io', 'content-type': 'application/json' }, body: JSON.stringify({ report: rep }) }), env);
+      expect(ok.status).toBe(201);
+      expect(calls[0].url).toBe('https://api.github.com/repos/ta1ka/street-parking-mvp/issues');
+      expect(String(calls[0].init.body)).not.toContain('a@b.com');
+    } finally { globalThis.fetch = orig; }
+  });
+});
