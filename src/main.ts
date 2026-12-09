@@ -7,9 +7,10 @@ import type { DataMeta, HolidayData, LngLat, SegmentFeature } from './types';
 import { bearingNear, formatDistance, midpointOfLines } from './geo';
 import { search, type Candidate, type Vehicle } from './search';
 import { evaluate, evaluatePlan, type PlanKind, type PlanResult } from './rules';
+import { applyOverrides, type OverrideData } from './overrides';
 import { restrictionDuring, restrictionSpans, ruleText, type RestrictionData, type RResult } from './restrictions';
 import { fmtHm, fmtJst, parseJstLocal, toJst } from './time';
-import { navLinks, privateParkingLinks, reportLink, streetViewLink } from './private-parking/links';
+import { REPORT_REPO, navLinks, privateParkingLinks, streetViewLink } from './private-parking/links';
 import { createProvider } from './private-parking/providers';
 import { AVAILABILITY_LABEL } from './private-parking/normalize';
 import type { ProviderResult } from './private-parking/types';
@@ -21,7 +22,8 @@ const state = {
   features: [] as SegmentFeature[],
   meta: null as DataMeta | null,
   holidays: { dates: [], coverage: null } as HolidayData,
-  restrictions: null as RestrictionData | null, // 公開データ（JARTIC）から照合した駐車禁止等。読めなければ null
+  restrictions: null as RestrictionData | null,
+  overrides: null as OverrideData | null,      // 利用者の報告による修正（public/data/overrides.json） // 公開データ（JARTIC）から照合した駐車禁止等。読めなければ null
   point: null as LngLat | null,
   pointSource: null as PointSource | null,
   accuracyM: null as number | null,
@@ -159,8 +161,12 @@ async function loadData() {
       fetch('data/holidays.json').then(r => (r.ok ? r.json() : { dates: [], coverage: null })),
     ]);
     // 駐車禁止の照合データは任意（無くても動く）
-    state.restrictions = await fetch('data/restrictions.json').then(r => (r.ok ? r.json() : null)).catch(() => null);
-    state.features = seg.features;
+    const rs = await fetch('data/restrictions.json').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    // 利用者の報告をもとにした修正（確認済みのものだけ判定に反映）
+    state.overrides = await fetch('data/overrides.json').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const applied = applyOverrides(seg.features, rs, state.overrides);
+    state.restrictions = applied.restrictions;
+    state.features = applied.features;
     state.meta = meta;
     state.holidays = hol;
   } catch (e) {
@@ -503,6 +509,15 @@ function closedDaysText(f: SegmentFeature) {
   return parts.length ? parts.join('、') : 'データ上の記載なし';
 }
 
+/** 利用者の報告による修正・確認中の注記 */
+function overrideNote(f: SegmentFeature): string {
+  const o = state.overrides?.segments[String(f.id)];
+  if (!o) return '';
+  const links = o.issues.map(n => `<a href="https://github.com/${REPORT_REPO}/issues/${n}" target="_blank" rel="noopener">#${n}</a>`).join(' ');
+  return o.status === 'verified'
+    ? `<p class="ovr ok">利用者の報告をもとに修正済み（${esc(o.updatedAt)}）：${esc(o.note)} ${links}</p>`
+    : `<p class="ovr">利用者から報告あり（確認中）：${esc(o.note)} ${links}</p>`;
+}
 function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, selected: boolean, afterFull = false): string {
   const p = f.properties;
   const ev = c?.evaluation ?? evaluate(p, toJst(nowDate()), state.holidays);
@@ -526,6 +541,7 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
     <h2>${rankLabel}<span class="dist">${esc(dist)}</span><span class="badge occ">満空不明</span></h2>
     ${plan ? `<div class="plan ${planClass(plan)}"><div class="planhead"><span class="planfee">${esc(plan.fee)}</span><span class="planwhen">${esc(planRangeText())}</span></div><b>${esc(plan.headline)}</b><div class="detail">${esc(plan.note)}</div></div>` : ''}
     <p class="detail">${esc(ev.detail)}</p>
+    ${overrideNote(f)}
     ${scheduleHtml(f)}
     <dl class="facts">
       <dt>手数料</dt><dd>${yen(p.feeYen)}</dd>
@@ -546,7 +562,7 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
       ${(() => { const l = streetViewLink(nearest, bearingNear(f.geometry.coordinates, nearest)); return `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="nav sv">👀 ${esc(l.label)}</a>`; })()}
     </div>
     <p class="fine">標識（Pの看板に駐車禁止・駐車可の時間が書かれていることがあります）はストリートビューで確認できる場合があります。撮影時期が古いことがあるので、最終的には現地の標識に従ってください。</p>
-    <p class="report"><a href="${esc(reportLink({ id: f.id, when: planRangeText(), shown: plan ? `${plan.headline}（${plan.fee}）` : ev.label, segPoint: midpointOfLines(f.geometry.coordinates), appUrl: location.origin + location.pathname }))}" target="_blank" rel="noopener">表示が標識と違う？ 間違いを報告する</a><span>GitHubのページが開きます（GitHubアカウントが必要）。現在地は送られません。</span></p>
+    <p class="report"><a href="report.html?${esc(new URLSearchParams({ seg: String(f.id), when: planRangeText(), shown: plan ? `${plan.headline}（${plan.fee}）` : ev.label }).toString())}">表示が標識と違う？ 間違いを報告する</a><span>報告フォームが開きます。現在地は送られません。</span></p>
     <p class="fine">線は公式データの区間です。ナビの目的地は区間上で検索地点に近い点（目安）で、1台分の枠の位置ではありません。進入方向は現地で確認してください。工事休止は反映していません（<a href="${esc(state.meta?.source.suspensionPage ?? '#')}" target="_blank" rel="noopener">工事休止情報</a>）。必ず現地の標識・路面表示を確認してください。</p>
   </article>`;
 }

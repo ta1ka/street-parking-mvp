@@ -163,7 +163,7 @@ async function ctx(opts = {}) {
   const card = await p.textContent('.card.selected');
   check('時間外の駐車禁止を表示', card.includes('駐車禁止の時間帯です') && card.includes('21:00〜翌1:00'), card.slice(0, 80));
   check('出典（JARTIC）を表示', card.includes('日本道路交通情報センター'));
-  check('間違いの報告リンク（現在地を含めない）', await (async () => { const h = await p.getAttribute('.card.selected .report a', 'href'); return h.startsWith('https://github.com/ta1ka/street-parking-mvp/issues/new?') && !h.includes('35.671231'); })());
+  check('間違いの報告リンク（現在地を含めない）', await (async () => { const h = await p.getAttribute('.card.selected .report a', 'href'); return h.startsWith('report.html?seg=4') && !h.includes('35.671231'); })());
   check('ストリートビューのリンク', /map_action=pano&viewpoint=/.test(await p.getAttribute('.card.selected a.sv', 'href')));
   await p.waitForTimeout(1200); await p.screenshot({ path: `${SHOTS}/09-prohibited.png` });
   check('JSエラーなし(駐車禁止)', errors.length === 0, errors.join(' | '));
@@ -180,6 +180,27 @@ async function ctx(opts = {}) {
   check('駐車可のピンは青', (await p.$$('.pin.permitted')).length > 0);
   await p.waitForTimeout(1200); await p.screenshot({ path: `${SHOTS}/11-night-permitted.png` });
   check('JSエラーなし(深夜駐車可)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
+// 9) 報告フォーム: 区間No等が入った状態で開き、送信でGitHubの報告画面（下書き入り）を開く
+{
+  const { c, p, errors } = await ctx();
+  await p.goto(BASE + 'report.html?seg=4&when=' + encodeURIComponent('12/8(火) 22:00〜23:00') + '&shown=' + encodeURIComponent('駐車禁止の時間帯です'));
+  await p.waitForTimeout(800);
+  check('報告フォームに区間情報', (await p.textContent('#f-seg-info')).includes('300円'), await p.textContent('#f-seg-info'));
+  await p.evaluate(() => { window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; });
+  await p.click('.rp-submit'); await p.waitForTimeout(200);
+  check('未入力ならエラー', (await p.textContent('#rp-result')).includes('補足'));
+  await p.fill('#rules .f', '19:00'); await p.fill('#rules .t', '21:00');
+  await p.selectOption('#rules .k', '駐車禁止');
+  await p.fill('textarea[name=note]', 'Pの看板の下に駐車禁止の標識 連絡 a@b.com');
+  await p.screenshot({ path: `${SHOTS}/12-report-form.png`, fullPage: true });
+  await p.click('.rp-submit'); await p.waitForTimeout(300);
+  const opened = await p.evaluate(() => window.__opened[0] ?? '');
+  const body = decodeURIComponent(opened.split('body=')[1] ?? '');
+  check('GitHubの報告画面を下書き入りで開く', opened.startsWith('https://github.com/ta1ka/street-parking-mvp/issues/new?') && body.includes('駐車禁止 19:00〜21:00') && body.includes('```json'), opened.slice(0, 80));
+  check('メールアドレスは送らない', !body.includes('a@b.com'));
+  check('JSエラーなし(報告フォーム)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
 // 6) データ欠損

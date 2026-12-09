@@ -154,3 +154,5 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
 .card .report { margin:6px 0 0; font-size:12px; display:flex; flex-direction:column; gap:2px; }
 .card .report a { color:#b42318; font-weight:700; }
 .card .report span { color:#6b7280; font-size:11px; }
+.card .ovr { margin:6px 0; padding:6px 10px; border-radius:10px; font-size:12px; background:#fff7ed; border:1px solid #fed7aa; color:#7c2d12; }
+.card .ovr.ok { background:#ecfdf3; border-color:#a7f3d0; color:#065f46; }

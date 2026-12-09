@@ -211,3 +211,28 @@ describe('ストリートビューのリンク（Maps URLs・APIキー不要）'
     expect(l.url).not.toContain('key=');
   });
 });
+import { githubIssueUrl, parseReport, reportBody, scrub, validate, type Report } from '../src/report-core';
+import { applyOverrides, toRestriction } from '../src/overrides';
+describe('報告フォームと修正データ', () => {
+  const rep: Report = { v: 1, segment: 13, what: 'offhours', when: '12/9(水) 20:00〜21:00', shown: '駐車禁止の可能性が高い', rules: [{ kind: '駐車可', from: '20:00', to: '00:00', days: '毎日' }], limitMin: null, feeYen: null, hours: null, note: '', how: '現地', seenOn: '' };
+  it('本文に機械読み取り用JSONが入り、読み戻せる', () => {
+    expect(parseReport(reportBody(rep))).toEqual(rep);
+    expect(githubIssueUrl('ta1ka/street-parking-mvp', rep)).toContain('/issues/new?labels=');
+  });
+  it('入力チェックと個人情報の削除', () => {
+    expect(validate({ ...rep, segment: 0 })).toContain('区間No.を入れてください');
+    expect(validate({ ...rep, rules: [], note: '' }).length).toBe(1);
+    expect(scrub('連絡は a.b@example.com か 090-1234-5678')).not.toMatch(/example|5678/);
+  });
+  it('確認済みの修正は判定に反映、確認中は反映しない', () => {
+    const f = { type: 'Feature' as const, id: 13, properties: { ...base, id: 13 }, geometry: { type: 'MultiLineString' as const, coordinates: [[[139.76, 35.67], [139.761, 35.671]]] as [number, number][][] } };
+    const rs = { source: {} as never, method: '', counts: { segmentsWithRules: 0, rulesNeedingCheck: 0 }, bySegment: {} };
+    const ov = { updatedAt: '2026-12-10', segments: { '13': { status: 'verified' as const, issues: [1], note: '駐車可 20:00〜24:00', rules: rep.rules, limitMin: 20, updatedAt: '2026-12-10' } } };
+    const a = applyOverrides([f], rs, ov);
+    expect(a.features[0].properties.limitMin).toBe(20);
+    expect(restrictionAt(a.restrictions!.bySegment['13'], { dow: 2, holiday: false }, 21 * 60).state).toBe('permitted');
+    const b = applyOverrides([f], rs, { ...ov, segments: { '13': { ...ov.segments['13'], status: 'reported' } } });
+    expect(b.features[0].properties.limitMin).toBe(60);
+    expect(toRestriction({ kind: '駐車禁止', from: '19:00', to: '24:00', days: '日曜・休日を除く' }).excl[0].dow).toBe(3);
+  });
+});

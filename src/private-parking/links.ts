@@ -41,26 +41,5 @@ export function streetViewLink([lng, lat]: LngLat, heading: number | null): Exte
   return { id: 'gmaps-pano', label: 'ストリートビューで標識を見る', sub: '', url: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)}%2C${lng.toFixed(6)}${h}&pitch=0&fov=80` };
 }
 
-/**
- * 判定の間違いを報告するリンク（GitHub の Issue 作成画面に下書きを入れて開く）。
- * サーバーやDBを持たないため、送信は利用者がGitHub上で行う。利用者の現在地は含めない（区間の位置だけ）。
- */
+/** 報告（Issue）を受け取るリポジトリ */
 export const REPORT_REPO = 'ta1ka/street-parking-mvp';
-export function reportLink(o: { id: number; when: string; shown: string; segPoint: LngLat; appUrl: string }): string {
-  const [lng, lat] = o.segPoint;
-  const title = `判定の間違い: 区間No.${o.id}`;
-  const body = [
-    `区間: No.${o.id}`,
-    `区間の位置: ${lat.toFixed(5)},${lng.toFixed(5)}`,
-    `確認した時間帯: ${o.when}`,
-    `アプリの表示: ${o.shown}`,
-    '',
-    '正しい内容（標識に書かれていること）:',
-    '- 例: 駐車禁止 19:00〜24:00 ／ 駐車可 0:00〜8:00 ／ 最大20分 など',
-    '',
-    '確認方法: 現地で見た／ストリートビューで見た（撮影時期: ）',
-    '',
-    `（${o.appUrl} から作成）`,
-  ].join('\n');
-  return `https://github.com/${REPORT_REPO}/issues/new?labels=${encodeURIComponent('判定の間違い')}&title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
-}
