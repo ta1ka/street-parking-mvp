@@ -23,14 +23,23 @@
   <div id="crosshair" aria-hidden="true">＋</div>
   <section id="sheet" aria-live="polite">
     <div id="planbar" aria-label="停めたい時間帯">
-      <label class="pb-start"><span>開始</span><input type="datetime-local" id="plan-start" step="600" /></label>
-      <span class="pb-arrow">→</span>
-      <label><span>時間</span><select id="plan-dur">
-        <option value="20">20分</option><option value="30">30分</option><option value="40">40分</option><option value="60">60分</option>
-        <option value="90">90分</option><option value="120">2時間</option><option value="180">3時間</option></select></label>
-      <span class="pb-arrow">→</span>
-      <span class="pb-end"><span>終了</span><b id="plan-end"></b></span>
-      <button id="plan-now" hidden>今から</button>
+      <div class="pb-row">
+        <div class="chips" role="group" aria-label="日付">
+          <button class="chip" data-day="0">今日</button><button class="chip" data-day="1">明日</button>
+        </div>
+        <span id="plan-date" class="pb-date"></span>
+        <button id="plan-now" class="chip now">今すぐ</button>
+      </div>
+      <div class="pb-row pb-main">
+        <button class="step" data-shift="-10" aria-label="開始を10分早く">−</button>
+        <span class="pb-time"><small>開始</small><b id="plan-start-text"></b></span>
+        <button class="step" data-shift="10" aria-label="開始を10分遅く">＋</button>
+        <span class="pb-arrow">→</span>
+        <span class="pb-time"><small>終了</small><b id="plan-end"></b></span>
+      </div>
+      <div class="chips dur" role="group" aria-label="停める時間">
+        <button class="chip" data-dur="20">20分</button><button class="chip" data-dur="30">30分</button><button class="chip" data-dur="40">40分</button><button class="chip" data-dur="60">60分</button><button class="chip" data-dur="90">90分</button><button class="chip" data-dur="120">2時間</button>
+      </div>
     </div>
     <div id="statusline"></div>
     <div id="notice" hidden></div>

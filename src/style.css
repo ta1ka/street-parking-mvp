@@ -77,13 +77,20 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
   #toast { left:calc((100vw - 420px)/2); bottom:20px; }
 }
 
-#planbar { position:sticky; top:-8px; z-index:3; margin:-8px -10px 6px; padding:8px 10px; background:#1f2937; color:#fff; display:flex; align-items:flex-end; gap:6px; flex-wrap:wrap; }
-#planbar label, #planbar .pb-end { display:flex; flex-direction:column; font-size:10px; color:#cbd5e1; gap:2px; }
-#planbar input, #planbar select { font:inherit; font-size:14px; padding:6px; border-radius:8px; border:none; background:#fff; color:#111; min-height:36px; }
-#planbar .pb-start input { width:178px; }
-#planbar .pb-end b { font-size:20px; color:#fff; line-height:36px; }
-#planbar .pb-arrow { color:#94a3b8; padding-bottom:8px; }
-#planbar #plan-now { min-height:32px; padding:4px 8px; font-size:12px; margin-left:auto; }
+#planbar { position:sticky; top:-8px; z-index:3; margin:-8px -10px 6px; padding:8px 10px 10px; background:#1f2937; color:#fff; display:flex; flex-direction:column; gap:6px; }
+#planbar .pb-row { display:flex; align-items:center; gap:8px; }
+#planbar .pb-date { font-size:13px; color:#e5e7eb; }
+#planbar .chips { display:flex; gap:6px; }
+#planbar .chips.dur { overflow-x:auto; scrollbar-width:none; }
+#planbar .chip { min-height:32px; padding:4px 12px; border-radius:999px; border:1px solid #4b5563; background:#374151; color:#e5e7eb; font-size:13px; white-space:nowrap; }
+#planbar .chip[aria-pressed="true"] { background:#fff; color:#111827; border-color:#fff; font-weight:700; }
+#planbar .chip.now { margin-left:auto; }
+#planbar .pb-main { justify-content:center; gap:10px; }
+#planbar .step { width:40px; height:40px; min-height:40px; padding:0; border-radius:50%; background:#374151; color:#fff; border:1px solid #6b7280; font-size:22px; line-height:1; }
+#planbar .pb-time { display:flex; flex-direction:column; align-items:center; }
+#planbar .pb-time small { font-size:10px; color:#9ca3af; }
+#planbar .pb-time b { font-size:30px; line-height:1.05; font-variant-numeric:tabular-nums; }
+#planbar .pb-arrow { color:#9ca3af; font-size:18px; }
 .badge.partial { color:#8a6100; border-color:#d19a00; background:#fffbeb; }
 .plan { border-radius:10px; padding:8px 10px; margin:6px 0; border:1px solid var(--line); background:#f8fafc; }
 .plan.open { background:#ecfdf3; border-color:#a7f3d0; }

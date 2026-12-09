@@ -609,25 +609,42 @@ function planRangeText(): string {
   const endText = endMin >= 1440 ? `翌${fmtHm(endMin - 1440)}` : fmtHm(endMin);
   return `${fmtJst(st)}〜${endText}（${state.durationMin}分）`;
 }
-function toLocalInput(d: Date): string {
-  const j = toJst(d);
-  return `${j.iso}T${String(Math.floor(j.minutes / 60)).padStart(2, '0')}:${String(j.minutes % 60).padStart(2, '0')}`;
+const DOW_JA = ['日', '月', '火', '水', '木', '金', '土'];
+/** 開始時刻を10分単位に丸めた Date（日本時間基準） */
+function roundTo10(d: Date): Date { return new Date(Math.ceil(d.getTime() / 600000) * 600000); }
+function realNow(): Date { return fixedNow ?? new Date(); }
+function dayOffset(d: Date): number {
+  const a = toJst(d), b = toJst(realNow());
+  return Math.round((Date.UTC(a.y, a.m - 1, a.d) - Date.UTC(b.y, b.m - 1, b.d)) / 86400000);
 }
 function syncPlanBar() {
-  $<HTMLInputElement>('plan-start').value = toLocalInput(nowDate());
-  $<HTMLSelectElement>('plan-dur').value = String(state.durationMin);
   const st = toJst(nowDate());
   const endMin = st.minutes + state.durationMin;
+  $('plan-start-text').textContent = fmtHm(st.minutes);
   $('plan-end').textContent = endMin >= 1440 ? `翌${fmtHm(endMin - 1440)}` : fmtHm(endMin);
-  $('plan-now').hidden = state.planStart == null;
+  $('plan-date').textContent = `${st.m}月${st.d}日(${DOW_JA[st.dow]})`;
+  const off = dayOffset(nowDate());
+  document.querySelectorAll<HTMLButtonElement>('#planbar [data-day]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.day) === off)));
+  document.querySelectorAll<HTMLButtonElement>('#planbar [data-dur]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.dur) === state.durationMin)));
+  $('plan-now').setAttribute('aria-pressed', String(state.planStart == null));
 }
 function onPlanChange() {
   recompute(); render(); updateMap(); syncPlanBar();
 }
-$('plan-start').addEventListener('change', e => {
-  const v = parseJstLocal((e.target as HTMLInputElement).value);
-  if (v) { state.planStart = v; onPlanChange(); }
+$('planbar').addEventListener('click', e => {
+  const t = (e.target as HTMLElement).closest<HTMLElement>('button');
+  if (!t) return;
+  if (t.id === 'plan-now') { state.planStart = null; }
+  else if (t.dataset.dur) { state.durationMin = Number(t.dataset.dur); }
+  else if (t.dataset.shift) {
+    const base = state.planStart ?? roundTo10(realNow());
+    const next = new Date(base.getTime() + Number(t.dataset.shift) * 60000);
+    state.planStart = next.getTime() <= realNow().getTime() ? null : next; // 過去にはしない（今すぐに戻す）
+  } else if (t.dataset.day) {
+    const cur = state.planStart ?? roundTo10(realNow());
+    const target = new Date(cur.getTime() + (Number(t.dataset.day) - dayOffset(cur)) * 86400000);
+    state.planStart = target.getTime() <= realNow().getTime() ? null : target;
+  } else return;
+  onPlanChange();
 });
-$('plan-dur').addEventListener('change', e => { state.durationMin = Number((e.target as HTMLSelectElement).value); onPlanChange(); });
-$('plan-now').addEventListener('click', () => { state.planStart = null; onPlanChange(); });
 syncPlanBar();

@@ -35,9 +35,15 @@ async function ctx(opts = {}) {
   await p.locator('.pin').nth(1).click().catch(() => {});
   await p.waitForTimeout(300);
   check('ピンで選択・料金表示', (await p.textContent('.pin.sel')).includes('円'));
-  await p.selectOption('#plan-dur', '90'); await p.waitForTimeout(300);
+  await p.click('[data-dur="90"]'); await p.waitForTimeout(300);
   check('90分にすると最大時間超過の表示', (await p.textContent('#content')).includes('分は不可'));
-  await p.selectOption('#plan-dur', '60'); await p.waitForTimeout(300);
+  await p.click('[data-dur="60"]'); await p.waitForTimeout(300);
+  await p.click('[data-shift="10"]'); await p.waitForTimeout(200);
+  check('＋10分で開始が10:10', (await p.textContent('#plan-start-text')) === '10:10' && (await p.textContent('#plan-end')) === '11:10');
+  await p.click('[data-day="1"]'); await p.waitForTimeout(200);
+  check('明日に切替', (await p.textContent('#plan-date')).includes('12月9日'));
+  await p.click('#plan-now'); await p.waitForTimeout(200);
+  check('今すぐで戻る', (await p.textContent('#plan-start-text')) === '10:00');
   await p.locator('.card.compact').first().click(); await p.waitForTimeout(200);
   await p.locator(`.card.compact[data-select="${firstId}"]`).click().catch(() => {}); await p.waitForTimeout(300);
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/02-nearest.png` });
