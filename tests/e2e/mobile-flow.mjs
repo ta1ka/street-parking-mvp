@@ -28,6 +28,7 @@ async function ctx(opts = {}) {
   check('現在地取得後に最寄りカード', !!firstId, `No.${firstId} ${firstDist}`);
   check('距離は直線約表記', /直線約/.test(firstDist));
   check('満空不明の表示', (await p.textContent('.card.selected')).includes('満空不明'));
+  check('料金スケジュール表示', (await p.textContent('.card.selected .sched')).includes('手数料はかかりませんが'));
   const compact = await p.$$('.card.compact');
   check('次点カードも表示', compact.length >= 2, `次点${compact.length}件`);
   check('時間帯の判定「停められます」と料金', (await p.textContent('.card.selected .plan')).includes('停められます') && (await p.textContent('.card.selected .planfee')).includes('円'));

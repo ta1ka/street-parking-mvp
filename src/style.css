@@ -110,3 +110,13 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
 .pin.unknown { background:#e07b00; --pin:#e07b00; }
 .pop { font-size:13px; line-height:1.5; }
 .pop b { font-size:15px; }
+
+.sched { margin:8px 0; }
+.sched h3 { font-size:13px; margin:0 0 4px; color:#374151; }
+.sched ul { list-style:none; margin:0 0 4px; padding:0; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.sched li { display:flex; gap:10px; padding:6px 10px; font-size:12px; border-top:1px solid var(--line); }
+.sched li:first-child { border-top:none; }
+.sched li .t { flex:none; width:92px; font-weight:700; font-variant-numeric:tabular-nums; }
+.sched li.on { background:#ecfdf3; }
+.sched li.on b { font-size:13px; }
+.sched li.off { background:#f8fafc; color:#4b5563; }

@@ -391,6 +391,30 @@ function showOutsideCard(id: number) { outsideCardId = id; }
 
 const yen = (v: number | null) => (v == null ? '不明（標識で確認）' : `${v.toLocaleString()}円`);
 const min = (v: number | null) => (v == null ? '不明（標識で確認）' : `${v}分`);
+/** 1日の料金スケジュール（公式データの条件をそのまま時間帯に展開） */
+function scheduleHtml(f: SegmentFeature): string {
+  const p = f.properties;
+  const OFF = 'メーター時間外：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）';
+  const feeRule = `${p.feeYen != null ? p.feeYen.toLocaleString() + '円' : '料金不明'}／最大${p.limitMin != null ? p.limitMin + '分' : '時間不明'}（先払い・延長不可）`;
+  const rows: string[] = [];
+  if (!p.hours) {
+    rows.push(`<li><span class="t">終日</span><span>利用時間が不明です（標識で確認）</span></li>`);
+  } else {
+    const [a, b] = p.hours;
+    if (a > 0) rows.push(`<li class="off"><span class="t">0:00〜${fmtHm(a)}</span><span>${OFF}</span></li>`);
+    rows.push(`<li class="on"><span class="t">${fmtHm(a)}〜${fmtHm(b)}</span><span><b>${esc(feeRule)}</b></span></li>`);
+    if (b < 1440) rows.push(`<li class="off"><span class="t">${fmtHm(b)}〜24:00</span><span>${OFF}</span></li>`);
+  }
+  const days: string[] = [];
+  if (p.r1 === 'SUN_HOL') days.push('日曜・休日');
+  if (p.r1 === 'SAT_SUN_HOL') days.push('土曜・日曜・休日');
+  if (p.r2 === 'JAN1_3') days.push('1月1日〜3日');
+  const dayRow = days.length ? `<li class="off"><span class="t">${esc(days.join('、'))}</span><span>終日メーター対象外：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）</span></li>` : '';
+  const unk = p.r1 === 'UNKNOWN' || p.r2 === 'UNKNOWN' ? `<li><span class="t">要確認</span><span>${esc([p.r1Text, p.r2Text].filter(Boolean).join('、'))}</span></li>` : '';
+  const weekdayLabel = p.r1 === 'SAT_SUN_HOL' ? '平日' : p.r1 === 'SUN_HOL' ? '月〜土（休日を除く）' : '毎日';
+  return `<section class="sched"><h3>料金と時間帯（${weekdayLabel}）</h3><ul>${rows.join('')}</ul>${dayRow || unk ? `<ul>${dayRow}${unk}</ul>` : ''}</section>`;
+}
+
 function closedDaysText(f: SegmentFeature) {
   const p = f.properties;
   const parts: string[] = [];
@@ -406,7 +430,7 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
   const p = f.properties;
   const ev = c?.evaluation ?? evaluate(p, toJst(nowDate()), state.holidays);
   const plan = c?.plan ?? evaluatePlan(p, toJst(nowDate()), state.durationMin, state.holidays);
-  const rankLabel = idx === 0 ? `<span class="rank">${afterFull ? '次の候補' : '最寄り'}</span>` : idx != null ? `<span class="rank next">${idx + 1}番目</span>` : '<span class="rank next">候補外</span>';
+  const rankLabel = idx === 0 ? `<span class="rank">${afterFull ? '次の候補' : '最寄り'}</span>` : idx != null ? `<span class="rank next">${idx + 1}番目</span>` : `<span class="rank next">${state.point ? '候補外' : '選択中'}</span>`;
   const dist = c ? formatDistance(c.distanceM) : '';
   if (!selected) {
     return `<div class="card compact" data-select="${f.id}" role="button" tabindex="0" aria-label="No.${f.id}を選択">
@@ -419,11 +443,12 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
     p.moto ? '<span class="badge occ">二輪車可</span>' : '',
     p.car === false ? '<span class="badge occ">普通車は対象外</span>' : '',
   ].join('');
-  const nearest = c?.nearest ?? f.geometry.coordinates[0][0];
+  const nearest = c?.nearest ?? midpointOfLines(f.geometry.coordinates);
   return `<article class="card selected" data-id="${f.id}">
     <h2>${rankLabel}<span class="dist">${esc(dist)}</span><span class="badge occ">満空不明</span></h2>
     ${plan ? `<div class="plan ${PLAN_BADGE[plan.kind]}"><div class="planhead"><span class="planfee">${esc(plan.fee)}</span><span class="planwhen">${esc(planRangeText())}</span></div><b>${esc(plan.headline)}</b><div class="detail">${esc(plan.note)}</div></div>` : ''}
     <p class="detail">${esc(ev.detail)}</p>
+    ${scheduleHtml(f)}
     <dl class="facts">
       <dt>手数料</dt><dd>${yen(p.feeYen)}</dd>
       <dt>最大</dt><dd>${min(p.limitMin)}（延長不可）</dd>
@@ -473,6 +498,14 @@ function render() {
 
   const content = $('content');
   if (!state.features.length) { content.innerHTML = ''; return; }
+  if (!state.point && outsideCardId != null) {
+    // 検索前に地図の区間をタップした場合も、その区間の詳細を必ず出す
+    const f = state.features.find(x => x.id === outsideCardId);
+    if (f) {
+      content.innerHTML = cardHtml(null, f, null, true) + '<p class="fine">近い順の候補を見るには「現在地から探す」か「地図の中心で」を押してください。</p>';
+      return;
+    }
+  }
   if (!state.point) {
     content.innerHTML = `<div class="intro">
       <p><b>「現在地から探す」</b>で、指定した時間帯（初期値は今から60分）に停められそうな路上の時間制限駐車区間（パーキング・メーター／チケット）を近い順に表示します。</p>
