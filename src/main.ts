@@ -432,7 +432,7 @@ function scheduleHtml(f: SegmentFeature): string {
       case 'one_side': return `${lead}：道路の片側に駐車禁止あり（${esc(list)}）`;
       case 'unknown': return `${lead}：公開データの規制を自動判定できません（${esc(list)}）。標識を確認`;
       case 'clear': return `${lead}：手数料なし。公開データでは駐車禁止の規制なし（標識を確認）`;
-      default: return `${OFF0}。公開データでは規制を照合できない区間です`;
+      default: return `${lead}：手数料はかかりませんが、駐車禁止の場合があります（標識を確認）。公開データでは規制を照合できない区間です`;
     }
   };
   const WEEKDAY = { dow: 1, holiday: false }, SUNDAY = { dow: 0, holiday: false };
