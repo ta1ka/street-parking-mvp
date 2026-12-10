@@ -197,9 +197,9 @@ PPPark!等のページのスクレイピングや、非公開APIは使ってい�
 ```
 scripts/fetch-official.mjs   公式データのダウンロード
 scripts/build-data.mjs       結合・検証・正規化 → public/data/
-scripts/build-suspensions.mjs 工事休止の住所を区間に照合 → public/data/suspensions.json
 data/raw/                    取り込み元ファイル（公式データ）
 public/data/                 アプリが読むデータ（生成物）
+scripts/build-suspensions.mjs 工事休止の住所を区間に照合 → public/data/suspensions.json
 src/main.ts                  画面・地図・操作
 src/rules.ts                 利用条件の判定（日本時間・祝日・要確認）
 src/geo.ts                   区間（折れ線）への最短直線距離
