@@ -203,6 +203,15 @@ async function ctx(opts = {}) {
   check('JSエラーなし(報告フォーム)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 6) データ欠損
+{
+  const { c, p } = await ctx();
+  await p.route('**/data/segments.geojson', r => r.fulfill({ status: 404, body: '' }));
+  await p.goto(BASE);
+  await p.waitForSelector('#notice:not([hidden])');
+  check('データ欠損時のメッセージ', (await p.textContent('#notice')).includes('読み込めませんでした'));
+  await c.close();
+}
 // 11) ホーム画面に追加・一度開けば圏外でも開ける（Service Worker）
 {
   const { c, p, errors } = await ctx();
@@ -227,15 +236,6 @@ async function ctx(opts = {}) {
   check('圏外でも保存済みデータで検索できる', !!(await p.$('.card.selected')));
   await p.screenshot({ path: `${SHOTS}/14-offline.png` });
   check('JSエラーなし(圏外)', errors.length === 0, errors.join(' | '));
-  await c.close();
-}
-// 6) データ欠損
-{
-  const { c, p } = await ctx();
-  await p.route('**/data/segments.geojson', r => r.fulfill({ status: 404, body: '' }));
-  await p.goto(BASE);
-  await p.waitForSelector('#notice:not([hidden])');
-  check('データ欠損時のメッセージ', (await p.textContent('#notice')).includes('読み込めませんでした'));
   await c.close();
 }
 await browser.close();
