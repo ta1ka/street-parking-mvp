@@ -109,7 +109,7 @@ npm run test:e2e                     # スマホ幅(390x844)で主要フロー�
 - **結合キーは `識別id`** で、両ファイルとも重複・欠けはありません。GeoJSONにも同じ属性が入っていますが、属性はCSVを正とし、差分があれば警告を出します。
 - 値の種類: 利用時間13種（例 `09:00-19:00`）、制限時間 20/40/60分、手数料 100/200/300円、制限事項1 は `日曜・休日を除く`／`土・日曜、休日を除く`／空、制限事項2 は全件 `１月１日〜３日を除く`、種別はメーター634件・チケット118件です。
 - 300円・60分は全区間一律ではありません（100円・200円、20分・40分の区間もあります）。
-- 工事休止情報（ https://www.keishicho.metro.tokyo.lg.jp/kotsu/hairyo/tadashi_pking/kyushi.html ）は、番号・住所・期間を書いたPDFで、`識別id` との対応がありません。**MVPでは自動反映していません**。カードに「工事休止は反映していません」とリンクを出しています。
+- 工事休止情報（ https://www.keishicho.metro.tokyo.lg.jp/kotsu/hairyo/tadashi_pking/kyushi.html ）は、警察署・路線・基番・住所・期間を書いたPDFで、`識別id` との対応がありません。住所を位置にして近くの区間に**参考表示**しています（下記「工事休止（参考表示）」）。
 
 ### 加工内容（`scripts/build-data.mjs`）
 
@@ -179,6 +179,14 @@ npm run data:stations -- <展開先>/UTF-8/N02-24_Station.geojson --version=N02-
 - 「表示が標識と違う？ 間違いを報告する」は、サイト内の報告フォーム（`report.html`）を開きます。送信すると GitHub の Issue 作成画面が下書き入りで開きます（GitHubアカウントが必要。現在地は含めません）。`VITE_REPORT_ENDPOINT` を設定してビルドすると、そのURLへPOSTする方式に切り替わります（登録不要で受け付けるサーバーを用意した場合）。
 - 届いた報告の確認・修正手順は `docs/REPORTS.md`。修正は `public/data/overrides.json`（確認済み `verified` のみ判定に反映、確認中 `reported` は注記のみ）。
 
+### 工事休止（参考表示）
+
+- 警視庁の工事休止関連情報のPDFは文字を取り出せない形式のため、内容を `data/raw/kyushi.json` に書き写しています（基番は PDF から取り出せる数字と照合済み）。
+- `npm run data:suspensions` で、設置場所の住所を国土地理院の地名検索で位置にし（結果は `data/raw/kyushi_geocode.json` に保存）、最も近い区間（号まで分かる住所は60m、番までは120m以内）に付けて `public/data/suspensions.json` を作ります。2026-11-26更新分: 129か所中126か所を70区間に照合。
+- 画面では、公表期間（の前後7日）に入っている区間のカードに「🚧 工事で休止している可能性があります（参考）」と住所・期間・PDFへのリンクを出します。判定（停められる等）は変えません。
+- 緊急工事、警視庁以外の工事、イベント・故障等による休止は公表対象外なので含まれません。
+- 更新手順は `docs/SUSPENSIONS.md`。
+
 ### 実データとデモの境界
 
 | 項目 | 状態 |
@@ -221,6 +229,7 @@ scripts/build-data.mjs       結合・検証・正規化 → public/data/
 scripts/build-stations.mjs   駅名検索用の駅データ → public/data/stations.json
 data/raw/                    取り込み元ファイル（公式データ）
 public/data/                 アプリが読むデータ（生成物）
+scripts/build-suspensions.mjs 工事休止の住所を区間に照合 → public/data/suspensions.json
 src/main.ts                  画面・地図・操作
 public/sw.js                 Service Worker（圏外でも開く）
 public/manifest.webmanifest  ホーム画面に追加の設定
