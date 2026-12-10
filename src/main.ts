@@ -14,10 +14,11 @@ import { REPORT_REPO, navLinks, privateParkingLinks, streetViewLink } from './pr
 import { createProvider } from './private-parking/providers';
 import { AVAILABILITY_LABEL } from './private-parking/normalize';
 import type { ProviderResult } from './private-parking/types';
+import { looksLikeAddress, matchStations, searchAddress, type Place, type StationData } from './place-search';
 
 // ---------------------------------------------------------------- 状態
 // 位置情報は画面表示のためにメモリ上だけで使い、保存・送信しない。
-type PointSource = 'gps' | 'center' | 'tap';
+type PointSource = 'gps' | 'center' | 'tap' | 'search';
 const state = {
   features: [] as SegmentFeature[],
   meta: null as DataMeta | null,
@@ -26,6 +27,7 @@ const state = {
   overrides: null as OverrideData | null,      // 利用者の報告による修正（public/data/overrides.json） // 公開データ（JARTIC）から照合した駐車禁止等。読めなければ null
   point: null as LngLat | null,
   pointSource: null as PointSource | null,
+  pointLabel: '',                    // 駅名・住所で指定したときの表示名
   accuracyM: null as number | null,
   excluded: [] as number[],          // 「満車だった」で外した区間（今回の検索のみ・取り消し可）
   lastFull: null as number | null,   // 直近に外した区間（バナー表示用）
@@ -224,6 +226,7 @@ async function refreshPrivate() {
 function setPoint(p: LngLat, src: PointSource, accuracyM: number | null = null) {
   state.point = p;
   state.pointSource = src;
+  if (src !== 'search') { state.pointLabel = ''; $<HTMLInputElement>('place-q').value = ''; }
   state.accuracyM = accuracyM;
   state.excluded = [];       // 検索地点を変えたら「今回の検索」をリセット
   state.lastFull = null;
@@ -602,7 +605,7 @@ function externalHtml(highlight: boolean): string {
 
 function render() {
   const now = toJst(nowDate());
-  const srcLabel = { gps: `現在地${state.accuracyM ? `（誤差約${Math.round(state.accuracyM)}m）` : ''}`, center: '地図の中心', tap: '指定した地点' };
+  const srcLabel = { gps: `現在地${state.accuracyM ? `（誤差約${Math.round(state.accuracyM)}m）` : ''}`, center: '地図の中心', tap: '指定した地点', search: `「${esc(state.pointLabel)}」付近` };
   $('statusline').innerHTML = [
     `<span class="${fixedNow ? 'override' : ''}">判定時刻 ${fmtJst(now)} 日本時間${fixedNow ? '（指定）' : ''}</span>`,
     state.point ? `<span>検索地点: ${srcLabel[state.pointSource!]}</span>` : '',
@@ -622,7 +625,7 @@ function render() {
   if (!state.point) {
     content.innerHTML = `<div class="intro">
       <p><b>「現在地から探す」</b>で、指定した時間帯（初期値は今から60分）に停められそうな路上の時間制限駐車区間（パーキング・メーター／チケット）を近い順に表示します。</p>
-      <p>目的地の近くで探すときは、地図を動かして<b>「地図の中心で探す」</b>か、<b>「タップで指定」</b>を使ってください。</p>
+      <p>目的地の近くで探すときは、上の欄に<b>駅名・住所</b>を入れるか、地図を動かして<b>「地図の中心で探す」</b>、または<b>「タップで指定」</b>を使ってください。</p>
       <p class="fine">位置情報はボタンを押したときだけ取得し、保存・送信しません。データ: 警視庁オープンデータ（${esc(state.meta?.source.sourceUpdated ?? '更新日不明')}更新）。</p>
     </div>`;
     return;
@@ -702,6 +705,113 @@ $('content').addEventListener('change', e => {
 $('btn-locate').addEventListener('click', locate);
 $('btn-center').addEventListener('click', () => { const c = map.getCenter(); setPickMode(false); setPoint([c.lng, c.lat], 'center'); });
 $('btn-pick').addEventListener('click', () => setPickMode(!state.pickMode));
+
+// ---------------------------------------------------------------- 駅名・住所で探す
+// 駅名は端末内のデータ（stations.json、初めて入力したときに読む）で照合し、外部に送らない。
+// 住所は入力が止まってから国土地理院の地名検索APIに送る（入力した文字だけ。現在地は送らない）。
+{
+  const input = $<HTMLInputElement>('place-q');
+  const list = $<HTMLUListElement>('place-list');
+  let stationData: StationData | null = null;
+  let stationLoad: Promise<void> | null = null;
+  const loadStations = () => (stationLoad ??= fetch('data/stations.json')
+    .then(r => (r.ok ? r.json() : null)).then(d => { stationData = d; }).catch(() => { /* 駅データなしでも住所検索は使える */ }));
+  let results: Place[] = [];
+  let active = -1;
+  let addrState: 'idle' | 'loading' | 'error' | 'done' = 'idle';
+  let addrTimer = 0;
+  let addrAbort: AbortController | null = null;
+  // 番地・丁目・区市町村を含む入力は住所の候補を先に出す
+  const addressFirst = (q: string) => /[0-9０-９]|丁目|番地?|区|市|町|村/.test(q);
+
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
+  const draw = () => {
+    const q = input.value.trim();
+    if (!q) { close(); return; }
+    const status = addrState === 'loading' ? '<li class="pl-status">住所を検索中…</li>'
+      : addrState === 'error' ? '<li class="pl-status">住所を検索できませんでした（駅名は検索できます）</li>'
+      : !results.length && (addrState === 'done' || !looksLikeAddress(q)) ? '<li class="pl-status">見つかりませんでした。駅名か、都内の住所（例: 中央区銀座4丁目）で試してください</li>' : '';
+    list.innerHTML = results.map((p, i) => `<li role="option" id="pl-${i}" data-i="${i}" aria-selected="${i === active}">
+        <span class="pl-label">${p.kind === 'station' ? '🚉' : '📍'} ${esc(p.label)}</span><span class="pl-detail">${esc(p.detail)}</span></li>`).join('')
+      + status
+      + (results.some(p => p.kind === 'address') ? '<li class="pl-note">住所: 国土地理院の地名検索（入力した文字だけを送信）</li>' : '');
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    if (active >= 0) input.setAttribute('aria-activedescendant', `pl-${active}`); else input.removeAttribute('aria-activedescendant');
+  };
+  const merge = (q: string, st: Place[], ad: Place[]) => (addressFirst(q) ? [...ad, ...st] : [...st, ...ad]).slice(0, 8);
+
+  async function update(immediate = false): Promise<void> {
+    const q = input.value.trim();
+    window.clearTimeout(addrTimer);
+    addrAbort?.abort();
+    active = -1;
+    if (!q) { results = []; addrState = 'idle'; close(); return; }
+    await loadStations();
+    if (input.value.trim() !== q) return;
+    const st = matchStations(q, stationData);
+    results = st;
+    addrState = looksLikeAddress(q) ? 'loading' : 'idle';
+    draw();
+    if (addrState !== 'loading') return;
+    await new Promise<void>(res => { addrTimer = window.setTimeout(res, immediate ? 0 : 350); });
+    if (input.value.trim() !== q) return;
+    const ctrl = new AbortController();
+    addrAbort = ctrl;
+    try {
+      const ad = await searchAddress(q, stationData?.bbox ?? null, ctrl.signal);
+      if (ctrl.signal.aborted || input.value.trim() !== q) return;
+      results = merge(q, st, ad);
+      addrState = 'done';
+    } catch (e) {
+      if (ctrl.signal.aborted) return;
+      console.warn('住所検索に失敗', e);
+      addrState = 'error';
+    }
+    draw();
+  }
+
+  function choose(p: Place) {
+    input.value = p.label;
+    close();
+    input.blur(); // スマホのキーボードを閉じて地図と候補を見せる
+    setPickMode(false);
+    state.pointLabel = p.label;
+    setPoint(p.point, 'search');
+  }
+
+  input.addEventListener('focus', () => { void loadStations(); if (input.value.trim() && results.length) draw(); });
+  input.addEventListener('input', () => { void update(); });
+  input.addEventListener('keydown', e => {
+    if (list.hidden || !results.length) { if (e.key === 'Escape') close(); return; }
+    if (e.key === 'ArrowDown') { active = (active + 1) % results.length; draw(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { active = (active - 1 + results.length) % results.length; draw(); e.preventDefault(); }
+    else if (e.key === 'Escape') close();
+  });
+  $('place-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!input.value.trim()) return;
+    if (results[active]) { choose(results[active]); return; }
+    // 候補がまだ無い（住所検索の待ち時間中など）ときは、すぐ検索して先頭を選ぶ
+    if (!results.length || addrState === 'loading') await update(true);
+    if (results[0]) choose(results[0]); else draw();
+  });
+  // 候補を押した瞬間に入力欄のフォーカスが外れて一覧が閉じないよう、mousedown の既定動作を止める
+  list.addEventListener('mousedown', e => e.preventDefault());
+  list.addEventListener('click', e => {
+    const li = (e.target as HTMLElement).closest<HTMLElement>('li[data-i]');
+    if (li) choose(results[Number(li.dataset.i)]);
+  });
+  document.addEventListener('click', e => { if (!(e.target as HTMLElement).closest('#place-form')) close(); });
+}
+
+// 上部バーの高さ（検索欄・文字サイズで変わる）に合わせて地図の位置をそろえる
+{
+  const topbar = $('topbar');
+  const sync = () => { document.documentElement.style.setProperty('--top', `${topbar.offsetHeight}px`); map.resize(); };
+  new ResizeObserver(sync).observe(topbar);
+  sync();
+}
 $('btn-info').addEventListener('click', () => { renderInfo(); $<HTMLDialogElement>('info').showModal(); });
 
 // 時刻が進むと判定が変わるので、1分ごとに再判定（判定時刻を固定していない場合）
@@ -747,6 +857,10 @@ function renderInfo() {
       <li>使い方・注意事項は<a href="${esc(s.usagePage)}" target="_blank" rel="noopener">警視庁「使用方法と注意事項」</a>を参照してください。最終的には現地の標識・路面表示に従ってください。</li>
       <li>「満車だった」はこの端末での今回の検索にだけ反映され、他の利用者には共有されません。</li>
       <li>位置情報はボタンを押したときだけ取得し、保存・送信しません（外部サイトのリンクを開いた場合は、その検索地点がリンク先に渡ります）。</li>
+    </ul>
+    <h3>駅名・住所で探す</h3><ul>
+      <li>駅の位置: 「<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2024.html" target="_blank" rel="noopener">国土数値情報（鉄道データ）</a>」（国土交通省）（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）を加工して作成。駅のホームの中心を駅の位置としています（出入口の位置ではありません）。駅名の照合は端末内で行い、外部には送りません。</li>
+      <li>住所: 国土地理院の地名検索（地理院地図の検索で使われているもの。<a href="https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html" target="_blank" rel="noopener">国土地理院コンテンツ利用規約</a>）。入力した文字だけを国土地理院に送ります（現在地は送りません）。都内の結果だけを表示します。使えないときも駅名検索は使えます。</li>
     </ul>
     <h3>背景地図</h3><p><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>（© OpenMapTiles, Data from OpenStreetMap）。取得できない場合は<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院 地理院タイル（標準地図）</a>。</p><h3>ナビ</h3><p>「Googleマップでナビ」「Appleマップでナビ」の目的地は、区間上で検索地点に近い点（目安）です。1台分の枠の位置や進入できる方向は保証しません。</p>`;
 }
