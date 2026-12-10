@@ -22,6 +22,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # 利用状況の計測（Cloudflare Web Analytics）。リポジトリの Settings → Secrets and variables → Actions → Variables に
+          # CF_ANALYTICS_TOKEN を登録すると有効になる（未登録なら計測しない）。手順は docs/ANALYTICS.md
+          VITE_CF_ANALYTICS_TOKEN: ${{ vars.CF_ANALYTICS_TOKEN }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
