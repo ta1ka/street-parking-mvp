@@ -3,6 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre v6 はワーカーを別ファイルで読み込む。バンドル後もURLが解決できるよう明示する
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import './style.css';
+import './analytics'; // 利用状況の計測（設定したときだけ。Cookie なし）
 import type { DataMeta, HolidayData, LngLat, SegmentFeature } from './types';
 import { bearingNear, formatDistance, midpointOfLines } from './geo';
 import { search, type Candidate, type Vehicle } from './search';
@@ -627,6 +628,7 @@ function render() {
       <p><b>「現在地から探す」</b>で、指定した時間帯（初期値は今から60分）に停められそうな路上の時間制限駐車区間（パーキング・メーター／チケット）を近い順に表示します。</p>
       <p>目的地の近くで探すときは、上の欄に<b>駅名・住所</b>を入れるか、地図を動かして<b>「地図の中心で探す」</b>、または<b>「タップで指定」</b>を使ってください。</p>
       <p class="fine">位置情報はボタンを押したときだけ取得し、保存・送信しません。データ: 警視庁オープンデータ（${esc(state.meta?.source.sourceUpdated ?? '更新日不明')}更新）。</p>
+      <p class="fine"><a href="privacy.html">プライバシーと外部送信</a></p>
     </div>`;
     return;
   }
@@ -856,7 +858,7 @@ function renderInfo() {
       <li>工事・イベント等による休止は反映していません（<a href="${esc(s.suspensionPage)}" target="_blank" rel="noopener">工事休止関連情報</a>）。</li>
       <li>使い方・注意事項は<a href="${esc(s.usagePage)}" target="_blank" rel="noopener">警視庁「使用方法と注意事項」</a>を参照してください。最終的には現地の標識・路面表示に従ってください。</li>
       <li>「満車だった」はこの端末での今回の検索にだけ反映され、他の利用者には共有されません。</li>
-      <li>位置情報はボタンを押したときだけ取得し、保存・送信しません（外部サイトのリンクを開いた場合は、その検索地点がリンク先に渡ります）。</li>
+      <li>位置情報はボタンを押したときだけ取得し、保存・送信しません（外部サイトのリンクを開いた場合は、その検索地点がリンク先に渡ります）。外部に送られる情報の一覧は<a href="privacy.html">プライバシーと外部送信</a>にあります。</li>
     </ul>
     <h3>駅名・住所で探す</h3><ul>
       <li>駅の位置: 「<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2024.html" target="_blank" rel="noopener">国土数値情報（鉄道データ）</a>」（国土交通省）（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）を加工して作成。駅のホームの中心を駅の位置としています（出入口の位置ではありません）。駅名の照合は端末内で行い、外部には送りません。</li>

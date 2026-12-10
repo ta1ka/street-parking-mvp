@@ -92,6 +92,28 @@ async function ctx(opts = {}) {
   check('JSエラーなし', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 12) プライバシーと外部送信のページ・計測（トークン未設定のビルドでは計測しない）
+{
+  const { c, p, errors } = await ctx();
+  const beacon = [];
+  p.on('request', r => { if (r.url().includes('cloudflareinsights')) beacon.push(r.url()); });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  check('案内文からプライバシーページへのリンク', (await p.getAttribute('.intro a[href="privacy.html"]', 'href')) === 'privacy.html');
+  await p.waitForTimeout(500);
+  check('トークン未設定なら計測しない', beacon.length === 0 && !(await p.$('script[src*="cloudflareinsights"]')), beacon.join(','));
+  await p.goto(BASE + 'privacy.html');
+  const t = await p.textContent('main');
+  check('外部送信先の一覧', ['GitHub Pages', 'OpenFreeMap', '国土地理院', 'Cloudflare', 'Google マップ', 'Apple マップ', 'PPPark!'].every(k => t.includes(k)));
+  check('Cookie を使わない旨', t.includes('Cookie を使いません'));
+  await p.click('#optout');
+  check('この端末では計測しない', (await p.textContent('#optout-state')).includes('計測しません') && (await p.evaluate(() => localStorage.getItem('sp-analytics-optout'))) === '1');
+  await p.click('#optin');
+  check('計測を許可に戻せる', (await p.textContent('#optout-state')).includes('許可') && (await p.evaluate(() => localStorage.getItem('sp-analytics-optout'))) === null);
+  await p.screenshot({ path: `${SHOTS}/15-privacy.png`, fullPage: true });
+  check('JSエラーなし(プライバシー)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 2) 位置情報拒否 → タップで指定
 {
   const { c, p, errors } = await ctx({ permissions: [] });
