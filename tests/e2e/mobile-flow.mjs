@@ -92,6 +92,28 @@ async function ctx(opts = {}) {
   check('JSエラーなし', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 12) プライバシーと外部送信のページ・計測（トークン未設定のビルドでは計測しない）
+{
+  const { c, p, errors } = await ctx();
+  const beacon = [];
+  p.on('request', r => { if (r.url().includes('cloudflareinsights')) beacon.push(r.url()); });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  check('案内文からプライバシーページへのリンク', (await p.getAttribute('.intro a[href="privacy.html"]', 'href')) === 'privacy.html');
+  await p.waitForTimeout(500);
+  check('トークン未設定なら計測しない', beacon.length === 0 && !(await p.$('script[src*="cloudflareinsights"]')), beacon.join(','));
+  await p.goto(BASE + 'privacy.html');
+  const t = await p.textContent('main');
+  check('外部送信先の一覧', ['GitHub Pages', 'OpenFreeMap', '国土地理院', 'Cloudflare', 'Google マップ', 'Apple マップ', 'PPPark!'].every(k => t.includes(k)));
+  check('Cookie を使わない旨', t.includes('Cookie を使いません'));
+  await p.click('#optout');
+  check('この端末では計測しない', (await p.textContent('#optout-state')).includes('計測しません') && (await p.evaluate(() => localStorage.getItem('sp-analytics-optout'))) === '1');
+  await p.click('#optin');
+  check('計測を許可に戻せる', (await p.textContent('#optout-state')).includes('許可') && (await p.evaluate(() => localStorage.getItem('sp-analytics-optout'))) === null);
+  await p.screenshot({ path: `${SHOTS}/15-privacy.png`, fullPage: true });
+  check('JSエラーなし(プライバシー)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 2) 位置情報拒否 → タップで指定
 {
   const { c, p, errors } = await ctx({ permissions: [] });
@@ -108,6 +130,31 @@ async function ctx(opts = {}) {
   await p.waitForSelector('.card.selected, .empty');
   check('タップ地点で検索', (await p.textContent('#statusline')).includes('指定した地点'));
   check('JSエラーなし(拒否)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
+// 13) 工事休止（警視庁の公表資料を住所で照合した参考表示）: 台東区上野1丁目10番の付近
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.7061, longitude: 139.771729, accuracy: 10 }, permissions: ['geolocation'] });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.card.selected');
+  await p.waitForTimeout(500);
+  const t = await p.textContent('#content');
+  check('工事休止の可能性を表示', t.includes('工事で休止している可能性') || t.includes('工事休止?'), t.slice(0, 60));
+  if (!(await p.$('.card.selected .susp'))) await p.locator('.card.compact:has(.susp-b)').first().click();
+  await p.waitForSelector('.card.selected .susp', { timeout: 3000 }).catch(() => {});
+  const note = (await p.textContent('.card.selected .susp').catch(() => '')) ?? '';
+  check('住所・期間・資料へのリンク', note.includes('台東区上野1丁目') && note.includes('12月中旬') && !!(await p.$('.card.selected .susp a[href$=".pdf"]')), note.slice(0, 80));
+  check('工事休止でも判定は変えない（参考扱い）', note.includes('参考') && note.includes('確定できません'));
+  await p.screenshot({ path: `${SHOTS}/16-suspension.png` });
+  await p.goto(BASE + '?at=2026-10-01T10:00');
+  await p.waitForSelector('.intro');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.card.selected');
+  await p.waitForTimeout(300);
+  check('期間外は工事休止を出さない', !(await p.$('.susp')) && !(await p.$('.susp-b')));
+  check('JSエラーなし(工事休止)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
 // 3) 時間外（深夜）
@@ -203,6 +250,49 @@ async function ctx(opts = {}) {
   check('JSエラーなし(報告フォーム)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 10) 駅名・住所で探す（住所検索APIは差し替えて外部に送らない）
+{
+  const { c, p, errors } = await ctx();
+  const gsiQueries = [];
+  let gsiFail = false;
+  await p.route('https://msearch.gsi.go.jp/**', r => {
+    gsiQueries.push(decodeURIComponent(new URL(r.request().url()).searchParams.get('q') ?? ''));
+    if (gsiFail) return r.fulfill({ status: 503, body: '' });
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify([
+      { geometry: { coordinates: [139.398788, 36.139694], type: 'Point' }, type: 'Feature', properties: { addressCode: '', title: '埼玉県熊谷市銀座四丁目' } },
+      { geometry: { coordinates: [139.766251, 35.671169], type: 'Point' }, type: 'Feature', properties: { addressCode: '', title: '東京都中央区銀座四丁目' } },
+    ]) });
+  });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  await p.fill('#place-q', '渋谷駅');
+  await p.waitForSelector('#place-list li[data-i]');
+  check('駅名の候補', (await p.textContent('#place-list li[data-i]')).includes('渋谷駅'));
+  await p.screenshot({ path: `${SHOTS}/13-place-suggest.png` });
+  await p.click('#place-list li[data-i="0"]');
+  await p.waitForSelector('.card.selected');
+  check('駅を選ぶとその付近で検索', (await p.textContent('#statusline')).includes('「渋谷駅」付近'));
+  check('「〜駅」は住所検索に送らない', gsiQueries.length === 0, gsiQueries.join(','));
+  check('候補一覧は閉じる', await p.isHidden('#place-list'));
+  await p.fill('#place-q', '銀座4丁目');
+  await p.press('#place-q', 'Enter');
+  await p.waitForFunction(() => document.getElementById('statusline').textContent.includes('銀座四丁目'));
+  check('住所をEnterで検索（都内の結果だけ）', (await p.textContent('#statusline')).includes('「中央区銀座四丁目」付近'));
+  check('住所検索に送るのは入力した文字だけ', gsiQueries.at(-1) === '銀座4丁目', gsiQueries.join(','));
+  await p.click('#btn-center');
+  await p.waitForTimeout(300);
+  check('地図の中心で探すと検索欄は空に', (await p.inputValue('#place-q')) === '' && (await p.textContent('#statusline')).includes('地図の中心'));
+  gsiFail = true;
+  await p.fill('#place-q', '丸の内1丁目');
+  await p.waitForSelector('#place-list .pl-status');
+  await p.waitForFunction(() => document.querySelector('#place-list .pl-status')?.textContent.includes('できませんでした'));
+  check('住所検索の失敗を表示', (await p.textContent('#place-list')).includes('住所を検索できませんでした'));
+  await p.fill('#place-q', 'zzzz駅');
+  await p.waitForTimeout(300);
+  check('該当なしの説明', (await p.textContent('#place-list')).includes('見つかりませんでした'));
+  check('JSエラーなし(駅名・住所検索)', errors.filter(e => !/住所検索に失敗/.test(e)).length === 0, errors.join(' | '));
+  await c.close();
+}
 // 6) データ欠損
 {
   const { c, p } = await ctx();
@@ -210,6 +300,32 @@ async function ctx(opts = {}) {
   await p.goto(BASE);
   await p.waitForSelector('#notice:not([hidden])');
   check('データ欠損時のメッセージ', (await p.textContent('#notice')).includes('読み込めませんでした'));
+  await c.close();
+}
+// 11) ホーム画面に追加・一度開けば圏外でも開ける（Service Worker）
+{
+  const { c, p, errors } = await ctx();
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  const mfHref = await p.getAttribute('link[rel=manifest]', 'href');
+  const mf = await (await p.request.get(new URL(mfHref, BASE).href)).json();
+  check('マニフェスト（名前・アイコン）', !!mf.short_name && mf.display === 'standalone' && mf.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'));
+  check('ホーム画面用アイコンが取れる', (await p.request.get(new URL('icons/apple-touch-icon.png', BASE).href)).ok());
+  const saved = await p.waitForFunction(async () => {
+    if (!(await caches.keys()).includes('sp-app-v1')) return false;
+    const urls = (await (await caches.open('sp-app-v1')).keys()).map(r => r.url);
+    return urls.some(u => u.endsWith('/data/segments.geojson')) && urls.some(u => /\/assets\/.*\.js$/.test(u)) ? urls.length : false;
+  }, null, { timeout: 20000 }).then(h => h.jsonValue()).catch(() => 0);
+  check('Service Workerが画面・データを保存', saved > 0, `${saved}件`);
+  await c.setOffline(true);
+  await p.reload();
+  await p.waitForSelector('.intro', { timeout: 15000 }).catch(() => {});
+  check('圏外でも開ける', !!(await p.$('.intro')) && (await p.getAttribute('#notice', 'hidden')) !== null);
+  await p.click('#btn-center');
+  await p.waitForSelector('.card.selected', { timeout: 5000 }).catch(() => {});
+  check('圏外でも保存済みデータで検索できる', !!(await p.$('.card.selected')));
+  await p.screenshot({ path: `${SHOTS}/14-offline.png` });
+  check('JSエラーなし(圏外)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
 await browser.close();
