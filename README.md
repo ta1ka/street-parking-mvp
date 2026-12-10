@@ -196,7 +196,8 @@ npm run data:stations -- <展開先>/UTF-8/N02-24_Station.geojson --version=N02-
 | 路上区間の満空 | **データなし** → 常に「満空不明」 |
 | メーター時間外の駐車可・駐車禁止 | **参考**（JARTIC交通規制情報を位置で照合。752区間中747区間） |
 | 駅名検索の駅の位置 | **実データ**（国土数値情報 鉄道データ N02-24、ホームの中心） |
-| 工事・イベント等による休止 | **未反映**（公式ページへのリンクのみ） |
+| 工事による休止 | **参考**（警視庁の公表PDFを書き写し、住所を位置にして近くの区間に表示。129か所中126か所） |
+| 緊急工事・イベント・故障等による休止 | **未反映**（公表されていないため） |
 | 民間駐車場の位置・満空・料金 | **アプリ内には表示しない**。外部サイトへのリンクのみ |
 
 デモデータは同梱していません。`meta.json` の `dataset` を `"demo"` にしたデータを置くと、画面上部に「デモデータ」と表示されます。
@@ -219,7 +220,7 @@ PPPark!等のページのスクレイピングや、非公開APIは使ってい�
 - `src/private-parking/normalize.ts`: **満空を正規化する唯一の入口**です。更新時刻が無い、15分より古い、未来すぎる、想定外の値のどれかに当たれば「不明」にします。取得失敗は `status: 'error'` で返し、「空車」にはしません。
 - `src/private-parking/providers.ts`: 既定は `DisabledProvider`（何もしない）です。`.env` に `VITE_PRIVATE_PARKING_ENDPOINT` を設定すると `HttpProxyProvider` に切り替わり、自前サーバーを呼びます。
 - `server/private-parking-proxy.example.mjs`: サーバー側プロキシの雛形です。**APIキーはサーバーの環境変数にだけ置き**、ブラウザには渡しません。`fetchFromLicensedApi()` を契約先APIの仕様に合わせて実装します。
-- 画面側（`src/main.ts` の `externalHtml`）は、`ok` なら一覧に情報元と更新時刻を添えて出し、`error`・`disabled` なら外部リンクだけを出します。
+- 画面側（`src/ui/cards.ts` の `externalHtml`）は、`ok` なら一覧に情報元と更新時刻を添えて出し、`error`・`disabled` なら外部リンクだけを出します。
 
 ## ファイル構成
 
@@ -230,7 +231,16 @@ scripts/build-stations.mjs   駅名検索用の駅データ → public/data/stat
 data/raw/                    取り込み元ファイル（公式データ）
 public/data/                 アプリが読むデータ（生成物）
 scripts/build-suspensions.mjs 工事休止の住所を区間に照合 → public/data/suspensions.json
-src/main.ts                  画面・地図・操作
+src/main.ts                  画面の入口（データ読み込み・検索地点・選択・「満車だった」などの操作）
+src/ui/map-view.ts           地図（背景地図・区間の線・ピン・表示範囲）
+src/ui/cards.ts              区間のカードと周辺のコインパーキング欄
+src/ui/render.ts             候補一覧・状態の行の描画
+src/ui/plan-picker.ts        時間帯のバーとドラム式ピッカー
+src/ui/place-search-ui.ts    駅名・住所の入力欄と候補一覧
+src/ui/plan-display.ts       判定の見せ方（公開データの駐車規制を重ねる）
+src/ui/info.ts               ⓘ（データと注意事項）
+src/ui/state.ts              画面の状態・判定時刻
+src/suspensions.ts           工事休止（参考表示）の期間判定
 public/sw.js                 Service Worker（圏外でも開く）
 public/manifest.webmanifest  ホーム画面に追加の設定
 scripts/make-icons.mjs       ホーム画面用アイコンの生成
@@ -249,7 +259,7 @@ tests/                       単体テスト・E2Eテスト
 
 - 路上区間の満空は分かりません。
 - 時間外の駐車可・駐車禁止は位置による照合のため、道路の反対側の規制を拾うことがあります。片側規制はどちら側か判別できません。
-- 工事・イベント等による休止は反映していません。
+- 工事休止は警視庁が公表した工事の分だけを、住所の位置で照合した参考として表示します（この区間かどうかは確定できません）。緊急工事・警視庁以外の工事・イベント・故障等による休止は反映していません。
 - 駅名検索は都内（区間データの範囲＋約3km）の駅だけです。ひらがな・ローマ字の読みでは探せません。
 - 区間の名称・住所は公式データに無いため、`No.{識別id}` で表示します。
 - 「満車だった」の記録はタブを閉じると消えます（意図的に保存していません）。
