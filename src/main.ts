@@ -610,7 +610,8 @@ function render() {
     content.innerHTML = `<div class="intro">
       <p><b>「現在地から探す」</b>で、指定した時間帯（初期値は今から60分）に停められそうな路上の時間制限駐車区間（パーキング・メーター／チケット）を近い順に表示します。</p>
       <p>目的地の近くで探すときは、地図を動かして<b>「地図の中心で探す」</b>か、<b>「タップで指定」</b>を使ってください。</p>
-      <p class="fine">位置情報はボタンを押したときだけ取得し、保存・送信しません（<a href="privacy.html">プライバシーと外部送信</a>）。データ: 警視庁オープンデータ（${esc(state.meta?.source.sourceUpdated ?? '更新日不明')}更新）。</p>
+      <p class="fine">位置情報はボタンを押したときだけ取得し、保存・送信しません。データ: 警視庁オープンデータ（${esc(state.meta?.source.sourceUpdated ?? '更新日不明')}更新）。</p>
+      <p class="fine"><a href="privacy.html">プライバシーと外部送信</a></p>
     </div>`;
     return;
   }
