@@ -203,6 +203,49 @@ async function ctx(opts = {}) {
   check('JSエラーなし(報告フォーム)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 10) 駅名・住所で探す（住所検索APIは差し替えて外部に送らない）
+{
+  const { c, p, errors } = await ctx();
+  const gsiQueries = [];
+  let gsiFail = false;
+  await p.route('https://msearch.gsi.go.jp/**', r => {
+    gsiQueries.push(decodeURIComponent(new URL(r.request().url()).searchParams.get('q') ?? ''));
+    if (gsiFail) return r.fulfill({ status: 503, body: '' });
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify([
+      { geometry: { coordinates: [139.398788, 36.139694], type: 'Point' }, type: 'Feature', properties: { addressCode: '', title: '埼玉県熊谷市銀座四丁目' } },
+      { geometry: { coordinates: [139.766251, 35.671169], type: 'Point' }, type: 'Feature', properties: { addressCode: '', title: '東京都中央区銀座四丁目' } },
+    ]) });
+  });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  await p.fill('#place-q', '渋谷駅');
+  await p.waitForSelector('#place-list li[data-i]');
+  check('駅名の候補', (await p.textContent('#place-list li[data-i]')).includes('渋谷駅'));
+  await p.screenshot({ path: `${SHOTS}/13-place-suggest.png` });
+  await p.click('#place-list li[data-i="0"]');
+  await p.waitForSelector('.card.selected');
+  check('駅を選ぶとその付近で検索', (await p.textContent('#statusline')).includes('「渋谷駅」付近'));
+  check('「〜駅」は住所検索に送らない', gsiQueries.length === 0, gsiQueries.join(','));
+  check('候補一覧は閉じる', await p.isHidden('#place-list'));
+  await p.fill('#place-q', '銀座4丁目');
+  await p.press('#place-q', 'Enter');
+  await p.waitForFunction(() => document.getElementById('statusline').textContent.includes('銀座四丁目'));
+  check('住所をEnterで検索（都内の結果だけ）', (await p.textContent('#statusline')).includes('「中央区銀座四丁目」付近'));
+  check('住所検索に送るのは入力した文字だけ', gsiQueries.at(-1) === '銀座4丁目', gsiQueries.join(','));
+  await p.click('#btn-center');
+  await p.waitForTimeout(300);
+  check('地図の中心で探すと検索欄は空に', (await p.inputValue('#place-q')) === '' && (await p.textContent('#statusline')).includes('地図の中心'));
+  gsiFail = true;
+  await p.fill('#place-q', '丸の内1丁目');
+  await p.waitForSelector('#place-list .pl-status');
+  await p.waitForFunction(() => document.querySelector('#place-list .pl-status')?.textContent.includes('できませんでした'));
+  check('住所検索の失敗を表示', (await p.textContent('#place-list')).includes('住所を検索できませんでした'));
+  await p.fill('#place-q', 'zzzz駅');
+  await p.waitForTimeout(300);
+  check('該当なしの説明', (await p.textContent('#place-list')).includes('見つかりませんでした'));
+  check('JSエラーなし(駅名・住所検索)', errors.filter(e => !/住所検索に失敗/.test(e)).length === 0, errors.join(' | '));
+  await c.close();
+}
 // 6) データ欠損
 {
   const { c, p } = await ctx();

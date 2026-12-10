@@ -13,6 +13,11 @@
       <h1>路上パーキング案内 <span class="tag">MVP</span></h1>
       <button id="btn-info" class="icon" aria-label="データと注意事項">ⓘ</button>
     </div>
+    <form id="place-form" class="row place" role="search" autocomplete="off">
+      <input id="place-q" type="search" enterkeyhint="search" placeholder="🔍 駅名・住所で探す（例: 渋谷駅、銀座4丁目）"
+        aria-label="駅名・住所で探す" role="combobox" aria-autocomplete="list" aria-controls="place-list" aria-expanded="false" />
+      <ul id="place-list" role="listbox" aria-label="検索候補" hidden></ul>
+    </form>
     <div class="row actions">
       <button id="btn-locate" class="primary">📍 現在地から探す</button>
       <button id="btn-center">＋ 地図の中心で</button>

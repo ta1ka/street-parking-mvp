@@ -265,3 +265,69 @@ describe('報告の受け口（Worker）', () => {
     } finally { globalThis.fetch = orig; }
   });
 });
+
+// ---------------------------------------------------------------- 駅名・住所検索
+import { looksLikeAddress, matchStations, normalizeQuery, parseGsiResults, type StationData } from '../src/place-search';
+
+describe('駅名・住所検索', () => {
+  const stations = JSON.parse(fs.readFileSync('public/data/stations.json', 'utf8')) as StationData;
+  const box = stations.bbox;
+
+  it('正規化: 全角英数・空白・末尾の「駅」・ヶ', () => {
+    expect(normalizeQuery(' 渋谷駅 ')).toBe('渋谷');
+    expect(normalizeQuery('市ヶ谷')).toBe('市ケ谷');
+    expect(normalizeQuery('銀座４丁目')).toBe('銀座4丁目');
+  });
+
+  it('「渋谷駅」で渋谷駅が先頭（乗換駅は1件にまとまる）', () => {
+    const r = matchStations('渋谷駅', stations);
+    expect(r[0].label).toBe('渋谷駅');
+    expect(r.filter(p => p.label === '渋谷駅')).toHaveLength(1);
+    expect(r[0].point[0]).toBeCloseTo(139.70, 1);
+    expect(r[0].point[1]).toBeCloseTo(35.66, 1);
+  });
+
+  it('前方一致・部分一致も出す（完全一致が先）', () => {
+    const r = matchStations('新宿', stations, 10).map(p => p.label);
+    expect(r[0]).toBe('新宿駅');
+    expect(r).toContain('新宿三丁目駅');
+    expect(r).toContain('西新宿駅');
+    expect(r.indexOf('新宿三丁目駅')).toBeLessThan(r.indexOf('西新宿駅'));
+  });
+
+  it('ヶ/ケの表記揺れでも見つかる', () => {
+    const a = matchStations('市ヶ谷', stations).map(p => p.label);
+    const b = matchStations('市ケ谷', stations).map(p => p.label);
+    expect(a[0]).toBe(b[0]);
+    expect(a.length).toBeGreaterThan(0);
+  });
+
+  it('空や該当なしは空配列', () => {
+    expect(matchStations('', stations)).toEqual([]);
+    expect(matchStations('存在しない駅名ですよ', stations)).toEqual([]);
+    expect(matchStations('渋谷', null)).toEqual([]);
+  });
+
+  it('住所検索に送るかどうか（「〜駅」と1文字は送らない）', () => {
+    expect(looksLikeAddress('渋谷駅')).toBe(false);
+    expect(looksLikeAddress('港')).toBe(false);
+    expect(looksLikeAddress('銀座4丁目')).toBe(true);
+  });
+
+  it('地名検索APIの応答: 都内だけ・重複なし・壊れた行は捨てる', () => {
+    const json = [
+      { geometry: { coordinates: [139.398788, 36.139694] }, properties: { title: '埼玉県熊谷市銀座四丁目', addressCode: '' } },
+      { geometry: { coordinates: [139.766251, 35.671169] }, properties: { title: '東京都中央区銀座四丁目', addressCode: '' } },
+      { geometry: { coordinates: [139.766251, 35.671169] }, properties: { title: '東京都中央区銀座四丁目', addressCode: '' } },
+      { geometry: { coordinates: [139.72889148, 35.66033449] }, properties: { title: '六本木ヒルズ郵便局', addressCode: '13103' } },
+      { geometry: { coordinates: ['x', 35] }, properties: { title: '東京都壊れた行' } },
+      { properties: { title: '東京都座標なし' } },
+      { geometry: { coordinates: [139.48, 34.08] }, properties: { title: '東京都三宅村', addressCode: '' } }, // 島しょ部は範囲外
+    ];
+    const r = parseGsiResults(json, box);
+    expect(r.map(p => p.label)).toEqual(['中央区銀座四丁目', '六本木ヒルズ郵便局']);
+    expect(r[0].detail).toBe('住所');
+    expect(r[1].detail).toBe('地名');
+    expect(parseGsiResults({ error: 'x' }, box)).toEqual([]);
+  });
+});
