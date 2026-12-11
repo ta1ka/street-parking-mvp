@@ -82,6 +82,18 @@ dialog h2 { font-size:16px; margin:.2em 0 .5em; }
 dialog h3 { font-size:14px; margin:1em 0 .3em; }
 dialog p, dialog li { font-size:13px; line-height:1.6; }
 .maplibregl-ctrl-attrib { font-size:10px; }
+/* 地図の左上の「色の意味」（凡例） */
+#map .maplibregl-ctrl-top-left { z-index:3; } /* 開いたパネルを、右下の出典表示より手前に出す */
+.legend { position:relative; }
+.legend .lg-toggle { min-height:32px; padding:4px 10px; font-size:12px; border:none; border-radius:8px; box-shadow:0 0 0 2px rgba(0,0,0,.1); }
+.legend .lg-toggle[aria-expanded="true"] { background:#dbeafe; }
+.legend .lg-panel { position:absolute; top:calc(100% + 6px); left:0; width:max-content; max-width:min(270px, calc(100vw - 24px)); overflow-y:auto; background:#fff; border-radius:10px; box-shadow:0 4px 16px rgba(0,0,0,.25); padding:8px 10px; font-size:12px; line-height:1.6; }
+.legend .lg-panel[hidden] { display:none; }
+.legend-open #crosshair { visibility:hidden; }
+.legend ul { list-style:none; margin:0; padding:0; }
+.legend li { display:flex; align-items:center; gap:8px; }
+.legend li i { flex:none; width:22px; height:6px; border-radius:3px; }
+.legend p { margin:6px 0 0; padding-top:6px; border-top:1px solid var(--line); color:var(--gray); font-size:11px; line-height:1.5; }
 @media (min-width: 900px) {
   #map { bottom:0; right:420px; }
   #sheet { left:auto; width:420px; top:var(--top); height:auto; border-left:1px solid var(--line); border-top:none; }

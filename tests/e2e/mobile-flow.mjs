@@ -199,6 +199,31 @@ async function ctx(opts = {}) {
   check('JSエラーなし(都外)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 16) 地図の「色の意味」（凡例）: 押すと開き、地図を触ると閉じる
+{
+  const { c, p, errors } = await ctx();
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.legend .lg-toggle');
+  check('色の意味: 初めは閉じている', await p.isHidden('.legend .lg-panel'));
+  await p.click('.legend .lg-toggle');
+  const lg = await p.evaluate(() => {
+    const panel = document.querySelector('.legend .lg-panel'), r = panel.getBoundingClientRect(), m = document.getElementById('map').getBoundingClientRect();
+    return { n: panel.querySelectorAll('li').length, first: getComputedStyle(panel.querySelector('li i')).backgroundColor, text: panel.textContent, inside: r.bottom <= m.bottom && r.right <= m.right, expanded: document.querySelector('.legend .lg-toggle').getAttribute('aria-expanded') };
+  });
+  check('色の意味: 6色と説明を表示', lg.n === 6 && lg.first === 'rgb(10, 143, 60)' && lg.text.includes('停められます（案内上）') && lg.text.includes('駐車禁止') && lg.expanded === 'true', JSON.stringify(lg).slice(0, 120));
+  check('色の意味: 地図の中に収まる', lg.inside);
+  check('色の意味: 開いている間は中央の十字を隠す', await p.isHidden('#crosshair'));
+  await p.screenshot({ path: `${SHOTS}/19-legend.png` });
+  const mb = await p.locator('#map').boundingBox();
+  await p.mouse.click(mb.x + mb.width - 40, mb.y + mb.height / 2);
+  await p.waitForTimeout(200);
+  check('色の意味: 地図を触ると閉じる', (await p.isHidden('.legend .lg-panel')) && (await p.isVisible('#crosshair')));
+  await p.click('.legend .lg-toggle');
+  await p.keyboard.press('Escape');
+  check('色の意味: Esc でも閉じる', await p.isHidden('.legend .lg-panel'));
+  check('JSエラーなし(色の意味)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 7) 時間外の駐車禁止（公開データ照合）: No.4 は 21:00〜翌1:00 駐車禁止
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.671231, longitude: 139.760509, accuracy: 10 }, permissions: ['geolocation'] });
