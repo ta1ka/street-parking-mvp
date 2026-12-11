@@ -587,6 +587,26 @@ function externalHtml(highlight: boolean): string {
   </section>`;
 }
 
+// 検索前は下のシートを中身の高さまで縮め、地図をその分だけ広げる
+let sheetObserver: ResizeObserver | null = null;
+function syncSheetHeight() {
+  const root = document.documentElement;
+  if (document.body.classList.contains('presearch') && window.matchMedia('(max-width: 899px)').matches) {
+    root.style.setProperty('--sheet-h', `${$('sheet').offsetHeight}px`);
+  } else {
+    root.style.removeProperty('--sheet-h');
+  }
+}
+function setPresearch(on: boolean) {
+  document.body.classList.toggle('presearch', on);
+  if (!sheetObserver && typeof ResizeObserver !== 'undefined') {
+    sheetObserver = new ResizeObserver(() => syncSheetHeight());
+    sheetObserver.observe($('sheet'));
+    window.addEventListener('resize', syncSheetHeight);
+  }
+  syncSheetHeight();
+}
+
 function render() {
   const now = toJst(nowDate());
   const srcLabel = { gps: `現在地${state.accuracyM ? `（誤差約${Math.round(state.accuracyM)}m）` : ''}`, center: '地図の中心', tap: '指定した地点' };
@@ -594,25 +614,25 @@ function render() {
     `<span class="${fixedNow ? 'override' : ''}">判定時刻 ${fmtJst(now)} 日本時間${fixedNow ? '（指定）' : ''}</span>`,
     state.point ? `<span>検索地点: ${srcLabel[state.pointSource!]}</span>` : '',
     state.meta?.dataset === 'demo' ? '<span class="override">デモデータ</span>' : '',
+    // 検索前は説明文を出さないので、プライバシーページへのリンクはこの行の右端に置く（シートの高さは増えない）
+    !state.point ? '<a href="privacy.html">プライバシーと外部送信</a>' : '',
   ].join('');
 
   const content = $('content');
-  if (!state.features.length) { content.innerHTML = ''; return; }
+  setPresearch(false);
+  if (!state.features.length) { content.innerHTML = ''; setPresearch(!state.point); return; }
   if (!state.point && outsideCardId != null) {
     // 検索前に地図の区間をタップした場合も、その区間の詳細を必ず出す
     const f = state.features.find(x => x.id === outsideCardId);
     if (f) {
-      content.innerHTML = cardHtml(null, f, null, true) + '<p class="fine">近い順の候補を見るには「現在地から探す」か「地図の中心で」を押してください。</p>';
+      content.innerHTML = cardHtml(null, f, null, true) + '<p class="fine">近い順の候補を見るには「現在地から探す」か「地図の中心で探す」を押してください。</p>';
       return;
     }
   }
   if (!state.point) {
-    content.innerHTML = `<div class="intro">
-      <p><b>「現在地から探す」</b>で、指定した時間帯（初期値は今から60分）に停められそうな路上の時間制限駐車区間（パーキング・メーター／チケット）を近い順に表示します。</p>
-      <p>目的地の近くで探すときは、地図を動かして<b>「地図の中心で探す」</b>か、<b>「タップで指定」</b>を使ってください。</p>
-      <p class="fine">位置情報はボタンを押したときだけ取得し、保存・送信しません。データ: 警視庁オープンデータ（${esc(state.meta?.source.sourceUpdated ?? '更新日不明')}更新）。</p>
-      <p class="fine"><a href="privacy.html">プライバシーと外部送信</a></p>
-    </div>`;
+    // 検索前は説明文を出さず、下のシートを小さくして地図を広く見せる
+    content.innerHTML = '';
+    setPresearch(true);
     return;
   }
 
