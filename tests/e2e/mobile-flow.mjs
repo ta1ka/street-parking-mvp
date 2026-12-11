@@ -14,6 +14,22 @@ async function ctx(opts = {}) {
   p.on('console', m => { if (m.type() === 'error' && !/cyberjapandata|Failed to load resource|ERR_/.test(m.text())) errors.push(m.text()); });
   return { c, p, errors };
 }
+// 19) データの読み込みが終わる前に検索しても、読み込みが終わったら候補を出す（遅い回線を想定して、区間データを止めておく）
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671, accuracy: 25 }, permissions: ['geolocation'] });
+  let release;
+  const held = new Promise(res => { release = res; });
+  await c.route('**/data/segments.geojson', async r => { await held; await r.continue().catch(() => {}); });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.click('#btn-locate');
+  await p.waitForFunction(() => document.getElementById('statusline').textContent.includes('現在地'));
+  check('読み込み前の検索: まだ候補は出ていない', !(await p.$('.card')) && !(await p.$('.empty')));
+  release();
+  await p.waitForSelector('.card.selected', { timeout: 10000 }).catch(() => {});
+  check('読み込み前に検索しても、読み込みが終わったら候補を出す', !!(await p.$('.card.selected')) && !(await p.$('.empty')), ((await p.textContent('#content')) ?? '').trim().slice(0, 40));
+  check('JSエラーなし(読み込み前の検索)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 1) 現在地 → 最寄り → 満車だった → 次 → 取り消し
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671, accuracy: 25 }, permissions: ['geolocation'] });
