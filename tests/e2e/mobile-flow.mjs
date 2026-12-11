@@ -215,3 +215,5 @@ async function ctx(opts = {}) {
 await browser.close();
 console.log(results.join('\n'));
 console.log(results.filter(r => r.startsWith('FAIL')).length ? 'SOME FAILED' : 'ALL PASS');
+// 1件でも失敗したら終了コードを 1 にする（CI で失敗として扱えるようにする）
+if (results.some(r => r.startsWith('FAIL'))) process.exitCode = 1;
