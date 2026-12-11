@@ -227,14 +227,19 @@ async function ctx(opts = {}) {
     return urls.some(u => u.endsWith('/data/segments.geojson')) && urls.some(u => /\/assets\/.*\.js$/.test(u)) ? urls.length : false;
   }, null, { timeout: 20000 }).then(h => h.jsonValue()).catch(() => 0);
   check('Service Workerが画面・データを保存', saved > 0, `${saved}件`);
+  // 別のページ（報告フォーム）を開いた直後に圏外になっても、トップにはトップの画面が出ること（画面はページごとに保存する）
+  await p.goto(BASE + 'report.html?seg=1');
+  await p.waitForFunction(async () => (await (await caches.open('sp-app-v1')).keys()).some(r => r.url.endsWith('/report.html')), null, { timeout: 10000 }).catch(() => {});
   await c.setOffline(true);
-  await p.reload();
+  await p.goto(BASE + '?at=2026-12-08T10:00').catch(() => {});
   await p.waitForSelector('body.presearch', { timeout: 15000 }).catch(() => {});
-  check('圏外でも開ける', !!(await p.$('body.presearch')) && (await p.getAttribute('#notice', 'hidden')) !== null);
-  await p.click('#btn-center');
+  check('圏外でも開ける（別のページを開いたあとでも、トップにはトップの画面）', !!(await p.$('body.presearch')) && (await p.getAttribute('#notice', 'hidden')) !== null, await p.title());
+  await p.click('#btn-center', { timeout: 5000 }).catch(() => {});
   await p.waitForSelector('.card.selected', { timeout: 5000 }).catch(() => {});
   check('圏外でも保存済みデータで検索できる', !!(await p.$('.card.selected')));
   await p.screenshot({ path: `${SHOTS}/14-offline.png` });
+  await p.goto(BASE + 'report.html?seg=1').catch(() => {});
+  check('圏外でも、開いたことのある別のページはそのページが出る', (await p.title()).includes('報告'), await p.title());
   check('JSエラーなし(圏外)', errors.length === 0, errors.join(' | '));
   await c.close();
 }

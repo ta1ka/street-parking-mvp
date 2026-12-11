@@ -66,7 +66,7 @@ self.addEventListener('fetch', event => {
 
 async function networkFirst(req, isPage) {
   const cache = await caches.open(APP);
-  const key = isPage ? new URL('./', self.location.href).href : stripSearch(req.url);
+  const key = isPage ? pageKey(req.url) : stripSearch(req.url);
   const network = fetch(req).then(res => {
     if (res.ok) void cache.put(key, res.clone());
     return res;
@@ -117,3 +117,12 @@ async function trim(cache) {
 }
 
 function stripSearch(u) { const url = new URL(u); url.search = ''; return url.href; }
+// 画面（HTML）はページごとに保存する（?at= などは除く）。トップは ./ と index.html を同じものとして扱う。
+// すべての画面を ./ に保存すると、報告フォームなど別のページを開いたときにトップの保存分が置き換わり、圏外でトップを開くとそのページが出てしまう
+function pageKey(u) {
+  const url = new URL(u);
+  url.search = '';
+  url.hash = '';
+  if (url.pathname.endsWith('/index.html')) url.pathname = url.pathname.slice(0, -'index.html'.length);
+  return url.href;
+}
