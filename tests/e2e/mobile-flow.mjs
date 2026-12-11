@@ -229,6 +229,34 @@ async function ctx(opts = {}) {
   check('JSエラーなし(深夜駐車可)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 18) 区間の共有: 共有リンク（?seg=区間No.）で開くとその区間を表示。「共有」は区間No.だけのリンクを渡す
+{
+  const { c, p, errors } = await ctx();
+  // 共有メニューの無い端末として始める（リンクをコピーする動き）。実際のクリップボードは使わず、渡された文字を記録する
+  await p.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__copied = t; return Promise.resolve(); } }, configurable: true });
+  });
+  await p.goto(BASE + '?at=2026-12-08T10:00&seg=241');
+  await p.waitForSelector('.card.selected[data-id="241"]');
+  check('共有リンクで開くとその区間を表示', (await p.textContent('.card.selected')).includes('No.241') && (await p.isHidden('#notice')));
+  await p.click('.card.selected [data-share]');
+  await p.waitForFunction(() => document.querySelector('.card.selected [data-share]')?.textContent.includes('コピーしました'));
+  const copied = await p.evaluate(() => window.__copied);
+  check('共有: 共有メニューが無ければ、区間No.だけのリンクをコピー', copied === BASE + '?seg=241', copied);
+  await p.screenshot({ path: `${SHOTS}/21-share.png` });
+  // 共有メニューのある端末 → 題名・説明・リンクを渡す
+  await p.evaluate(() => { Object.defineProperty(navigator, 'share', { value: d => { window.__shared = d; return Promise.resolve(); }, configurable: true, writable: true }); });
+  await p.click('.card.selected [data-share]');
+  await p.waitForFunction(() => !!window.__shared);
+  const shared = await p.evaluate(() => window.__shared);
+  check('共有: 共有メニューに題名・説明・リンクを渡す', shared.url === BASE + '?seg=241' && shared.title.includes('No.241') && shared.text.includes('空きは分かりません'), JSON.stringify(shared));
+  await p.goto(BASE + '?seg=999999');
+  await p.waitForSelector('#notice:not([hidden])');
+  check('共有リンク: 無い区間は案内を出す', (await p.textContent('#notice')).includes('見つかりませんでした'));
+  check('JSエラーなし(共有)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 9) 報告フォーム: 区間No等が入った状態で開き、送信でGitHubの報告画面（下書き入り）を開く
 {
   const { c, p, errors } = await ctx();

@@ -56,6 +56,7 @@ dl.facts dd { margin:0; }
 .btnrow > * { flex:1; }
 .btnrow .danger { flex:1.6; font-size:17px; }
 .btnrow .sm { font-size:13px; padding:6px 4px; }
+.btnrow .share { flex:0 0 auto; padding:6px 14px; white-space:nowrap; }
 .btnrow a.nav { background:#f0f7ff; border-color:#93c5fd; color:#0b3d75; font-weight:600; }
 .btnrow a { display:flex; align-items:center; justify-content:center; text-align:center; border:1px solid #cbd5e1; border-radius:10px; padding:6px; font-size:13px; color:#111; text-decoration:none; min-height:40px; }
 .fine { font-size:11px; color:#6b7280; margin:6px 0 0; }
