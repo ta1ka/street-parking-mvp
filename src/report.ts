@@ -1,5 +1,6 @@
 import './style.css';
 import './report.css';
+import './analytics'; // 利用状況の計測（設定したときだけ。Cookie なし）
 import { githubIssueUrl, reportBody, reportTitle, scrub, validate, type DayRule, type Report, type ReportedRule, type RuleKind, type What } from './report-core';
 import { REPORT_REPO } from './private-parking/links';
 

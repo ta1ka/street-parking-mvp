@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b5cad" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3EP%3C/text%3E%3C/svg%3E" />
+  <title>プライバシーと外部送信｜路上パーキング案内</title>
+  <style>
+    :root { --blue:#0b5cad; --line:#e5e7eb; --gray:#6b7280; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:#111; background:#f8fafc; line-height:1.7; }
+    header { position:sticky; top:0; background:#fff; border-bottom:1px solid var(--line); padding:10px 14px; display:flex; gap:12px; align-items:center; }
+    header a { color:var(--blue); text-decoration:none; font-size:14px; white-space:nowrap; }
+    header h1 { font-size:16px; margin:0; }
+    main { max-width:760px; margin:0 auto; padding:8px 14px 40px; }
+    section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:4px 14px 12px; margin:12px 0; }
+    h2 { font-size:15px; margin:12px 0 6px; }
+    p, li { font-size:14px; }
+    ul { padding-left:1.2em; }
+    a { color:var(--blue); }
+    .tbl { overflow-x:auto; }
+    table { border-collapse:collapse; width:100%; font-size:13px; min-width:560px; }
+    th, td { border:1px solid var(--line); padding:6px 8px; vertical-align:top; text-align:left; }
+    th { background:#f1f5f9; font-weight:600; }
+    td small { color:var(--gray); }
+    .note { color:var(--gray); font-size:12px; }
+    .optout { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .optout button { font:inherit; font-size:14px; border:1px solid #cbd5e1; background:#fff; border-radius:10px; padding:8px 12px; cursor:pointer; }
+    .optout button.primary { background:var(--blue); color:#fff; border-color:var(--blue); }
+    #optout-state { font-weight:600; }
+    @media (max-width: 600px) {
+      /* 狭い画面では表を1件ずつのカードにする */
+      table { min-width:0; border:none; }
+      thead { display:none; }
+      table, tbody, tr, td { display:block; width:100%; }
+      tr { border:1px solid var(--line); border-radius:10px; margin:8px 0; overflow:hidden; }
+      td { border:none; border-top:1px solid var(--line); padding:6px 10px; }
+      td:first-child { border-top:none; background:#f1f5f9; font-weight:600; }
+      td:not(:first-child)::before { content:attr(data-label); display:block; font-size:11px; color:var(--gray); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="./">‹ 地図に戻る</a>
+    <h1>プライバシーと外部送信</h1>
+  </header>
+  <main>
+    <section>
+      <h2>このページについて</h2>
+      <p>「路上パーキング案内」（以下「このサイト」）が、利用者の情報をどう扱うか、どの外部サービスにどんな情報が送られるかをまとめています。電気通信事業法の<a href="https://www.soumu.go.jp/main_sosiki/joho_tsusin/d_syohi/gaibusoushin_kiritsu.html" target="_blank" rel="noopener">外部送信規律</a>にもとづく公表を兼ねます。</p>
+      <p>このサイトは有志が個人で運営しており、ソースコードを <a href="https://github.com/ta1ka/street-parking-mvp" target="_blank" rel="noopener">GitHub</a> で公開しています。会員登録・ログイン・決済はありません。</p>
+    </section>
+
+    <section>
+      <h2>このサイトが扱う情報</h2>
+      <ul>
+        <li><b>位置情報</b>: 「現在地から探す」を押したときだけ取得し、近い区間を探す計算にだけ使います。保存も送信もしません。</li>
+        <li><b>検索地点・時間帯・「満車だった」の記録</b>: 端末のメモリ内だけで使い、タブを閉じると消えます。検索地点はページのURLにも入れません。</li>
+        <li><b>駅名・住所の検索</b>: 駅名は端末内のデータと照合し、外部には送りません。住所は、入力した文字だけを国土地理院に送って位置を調べます（現在地は送りません）。</li>
+        <li><b>間違いの報告</b>: 報告フォームに入力した内容（区間No.・時間帯・標識の内容・補足）を送ります。現在地は含めず、メールアドレス・電話番号らしき文字は送る前に消します。</li>
+        <li><b>端末への保存</b>: 電波が弱いときも開けるよう、一度開いた画面・区間データ・見た範囲の背景地図をブラウザに保存します（ブラウザの設定から削除できます）。「この端末では計測しない」を選んだ場合は、その設定を保存します。</li>
+      </ul>
+      <p><b>Cookie</b>: このサイトは Cookie を使いません。下記の利用状況の計測も Cookie を使いません。</p>
+    </section>
+
+    <section>
+      <h2>外部に送られる情報</h2>
+      <p>ページを開いたり機能を使ったりすると、次の送信先に情報が送られます。どの送信先にも、通信の性質上、<b>IPアドレスとブラウザの種類</b>が届きます。</p>
+      <div class="tbl"><table>
+        <thead><tr><th>送信先</th><th>送られる情報</th><th>目的・タイミング</th></tr></thead>
+        <tbody>
+          <tr><td data-label="送信先">GitHub Pages（GitHub, Inc.）<br><small><a href="https://docs.github.com/ja/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">プライバシーポリシー</a></small></td>
+              <td data-label="送られる情報">開いたページのURL、参照元</td><td data-label="目的・タイミング">このサイトの配信。ページを開いたとき</td></tr>
+          <tr><td data-label="送信先">OpenFreeMap<br><small><a href="https://openfreemap.org/" target="_blank" rel="noopener">openfreemap.org</a></small></td>
+              <td data-label="送られる情報">表示している範囲の地図タイルの要求</td><td data-label="目的・タイミング">背景地図の表示。地図を表示・移動したとき</td></tr>
+          <tr><td data-label="送信先">国土地理院（地理院タイル）<br><small><a href="https://www.gsi.go.jp/privacy.html" target="_blank" rel="noopener">プライバシーポリシー</a></small></td>
+              <td data-label="送られる情報">表示している範囲の地図タイルの要求</td><td data-label="目的・タイミング">背景地図の予備。OpenFreeMap が使えないときだけ</td></tr>
+          <tr><td data-label="送信先">国土地理院（地名検索）<br><small><a href="https://www.gsi.go.jp/privacy.html" target="_blank" rel="noopener">プライバシーポリシー</a></small></td>
+              <td data-label="送られる情報">検索欄に入力した文字</td><td data-label="目的・タイミング">住所から位置を調べる。住所を検索したとき（駅名だけの検索では送りません）</td></tr>
+          <tr><td data-label="送信先">Cloudflare（Web Analytics）<br><small><a href="https://www.cloudflare.com/web-analytics/" target="_blank" rel="noopener">サービス説明</a>・<a href="https://www.cloudflare.com/ja-jp/privacypolicy/" target="_blank" rel="noopener">プライバシーポリシー</a></small></td>
+              <td data-label="送られる情報">開いたページのURL、参照元、ブラウザ・端末の種類、表示にかかった時間</td><td data-label="目的・タイミング">利用状況の把握（どれくらい使われているか、表示が遅くないか）。ページを開いたとき。Cookie を使わず、個人を追跡しない方式です。下の「計測をやめる」で止められます</td></tr>
+          <tr><td data-label="送信先">報告の受け口（Cloudflare Workers）または GitHub</td>
+              <td data-label="送られる情報">報告フォームに入力した内容</td><td data-label="目的・タイミング">表示の間違いの報告。送信ボタンを押したとき。GitHub の Issue として公開されます</td></tr>
+        </tbody>
+      </table></div>
+      <h2>外部サイトへのリンク</h2>
+      <p>次のボタンを押したときだけ、リンク先に<b>検索地点または区間の位置（緯度・経度）</b>が渡ります。リンク先での情報の扱いは各サービスの方針によります。</p>
+      <ul>
+        <li>Google マップ（ナビ・地図・ストリートビュー）— <a href="https://policies.google.com/privacy?hl=ja" target="_blank" rel="noopener">Google プライバシーポリシー</a></li>
+        <li>Apple マップ（ナビ・駐車場の検索）— <a href="https://www.apple.com/jp/legal/privacy/" target="_blank" rel="noopener">Apple のプライバシーポリシー</a></li>
+        <li>PPPark!（周辺の駐車場検索）— <a href="https://pppark.com/" target="_blank" rel="noopener">pppark.com</a></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>利用状況の計測をやめる</h2>
+      <p>ブラウザで「トラッキング拒否（Do Not Track）」または「Global Privacy Control」を有効にしている場合は、計測しません。この端末だけ計測をやめることもできます。</p>
+      <div class="optout">
+        <button id="optout" type="button" class="primary">この端末では計測しない</button>
+        <button id="optin" type="button">計測を許可する</button>
+        <span id="optout-state" role="status"></span>
+      </div>
+      <p class="note">この設定はこのブラウザに保存されます。ブラウザのデータを消すと元に戻ります。</p>
+    </section>
+
+    <section>
+      <h2>お問い合わせ・改定</h2>
+      <p>このページの内容についての質問は、<a href="https://github.com/ta1ka/street-parking-mvp/issues" target="_blank" rel="noopener">GitHub の Issue</a> でお知らせください。機能の追加などで扱う情報や送信先が変わるときは、このページを更新します。</p>
+      <p class="note">制定: 2026年12月10日</p>
+    </section>
+  </main>
+  <script>
+    // src/analytics.ts の OPTOUT_KEY と同じキー
+    (function () {
+      var KEY = 'sp-analytics-optout';
+      var state = document.getElementById('optout-state');
+      function show() {
+        var off = false;
+        try { off = localStorage.getItem(KEY) === '1'; } catch (e) { state.textContent = 'この端末では設定を保存できません'; return; }
+        var dnt = navigator.doNotTrack === '1' || navigator.globalPrivacyControl === true;
+        state.textContent = off ? '現在: この端末では計測しません' : dnt ? '現在: ブラウザの設定により計測しません' : '現在: 計測を許可しています';
+      }
+      document.getElementById('optout').addEventListener('click', function () { try { localStorage.setItem(KEY, '1'); } catch (e) {} show(); });
+      document.getElementById('optin').addEventListener('click', function () { try { localStorage.removeItem(KEY); } catch (e) {} show(); });
+      show();
+    })();
+  </script>
+</body>
+</html>

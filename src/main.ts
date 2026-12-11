@@ -3,6 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre v6 はワーカーを別ファイルで読み込む。バンドル後もURLが解決できるよう明示する
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import './style.css';
+import './analytics'; // 利用状況の計測（設定したときだけ。Cookie なし）
 import type { DataMeta, HolidayData, LngLat, SegmentFeature } from './types';
 import { bearingNear, formatDistance, midpointOfLines } from './geo';
 import { search, type Candidate, type Vehicle } from './search';
@@ -613,6 +614,8 @@ function render() {
     `<span class="${fixedNow ? 'override' : ''}">判定時刻 ${fmtJst(now)} 日本時間${fixedNow ? '（指定）' : ''}</span>`,
     state.point ? `<span>検索地点: ${srcLabel[state.pointSource!]}</span>` : '',
     state.meta?.dataset === 'demo' ? '<span class="override">デモデータ</span>' : '',
+    // 検索前は説明文を出さないので、プライバシーページへのリンクはこの行の右端に置く（シートの高さは増えない）
+    !state.point ? '<a href="privacy.html">プライバシーと外部送信</a>' : '',
   ].join('');
 
   const content = $('content');
@@ -751,7 +754,7 @@ function renderInfo() {
       <li>工事・イベント等による休止は反映していません（<a href="${esc(s.suspensionPage)}" target="_blank" rel="noopener">工事休止関連情報</a>）。</li>
       <li>使い方・注意事項は<a href="${esc(s.usagePage)}" target="_blank" rel="noopener">警視庁「使用方法と注意事項」</a>を参照してください。最終的には現地の標識・路面表示に従ってください。</li>
       <li>「満車だった」はこの端末での今回の検索にだけ反映され、他の利用者には共有されません。</li>
-      <li>位置情報はボタンを押したときだけ取得し、保存・送信しません（外部サイトのリンクを開いた場合は、その検索地点がリンク先に渡ります）。</li>
+      <li>位置情報はボタンを押したときだけ取得し、保存・送信しません（外部サイトのリンクを開いた場合は、その検索地点がリンク先に渡ります）。外部に送られる情報の一覧は<a href="privacy.html">プライバシーと外部送信</a>にあります。</li>
     </ul>
     <h3>背景地図</h3><p><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>（© OpenMapTiles, Data from OpenStreetMap）。取得できない場合は<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院 地理院タイル（標準地図）</a>。</p><h3>ナビ</h3><p>「Googleマップでナビ」「Appleマップでナビ」の目的地は、区間上で検索地点に近い点（目安）です。1台分の枠の位置や進入できる方向は保証しません。</p>`;
 }
