@@ -186,6 +186,49 @@ async function ctx(opts = {}) {
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/08-unknown.png` });
   await c.close();
 }
+// 15) 下部パネルの高さを変えるつまみ: 押すと「地図を広く ⇔ 標準」、引くと近い段階に合わせる
+{
+  const { c, p, errors } = await ctx();
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  const sizes = () => p.evaluate(() => {
+    const h = id => Math.round(document.getElementById(id).getBoundingClientRect().height);
+    return { vh: innerHeight, top: h('topbar'), map: h('map'), sheet: h('sheet'), canvas: Math.round(document.querySelector('#map canvas').getBoundingClientRect().height) };
+  });
+  const near = (a, b) => Math.abs(a - b) <= 2;
+  const s0 = await sizes();
+  check('つまみ: 初期は標準（画面の半分）', near(s0.sheet, s0.vh * 0.5) && near(s0.map + s0.sheet + s0.top, s0.vh), JSON.stringify(s0));
+  await p.click('#sheet-handle');
+  await p.waitForTimeout(300);
+  const s1 = await sizes();
+  check('つまみ: 押すと地図が広くなる', near(s1.sheet, s1.vh * 0.3) && s1.map > s0.map + 100 && near(s1.canvas, s1.map), JSON.stringify(s1));
+  await p.screenshot({ path: `${SHOTS}/18-sheet-low.png` });
+  await p.click('#sheet-handle');
+  await p.waitForTimeout(300);
+  const s2 = await sizes();
+  check('つまみ: もう一度押すと標準に戻る', near(s2.sheet, s2.vh * 0.5) && near(s2.canvas, s2.map), JSON.stringify(s2));
+  // 上に引いて離す → 一覧を広く（上部バーの下に地図を少し残す）
+  const box = await p.locator('#sheet-handle').boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await p.mouse.move(x, y - 150, { steps: 6 });
+  const mid = await sizes();
+  await p.mouse.move(x, y - 240, { steps: 6 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const s3 = await sizes();
+  check('つまみ: 引いている間は指に付いてくる', near(mid.sheet, s2.sheet + 150), JSON.stringify(mid));
+  check('つまみ: 上に引いて離すと一覧が広くなる', s3.sheet > s3.vh * 0.7 && s3.map >= 60 && near(s3.canvas, s3.map), JSON.stringify(s3));
+  await p.focus('#sheet-handle');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('ArrowDown');
+  await p.waitForTimeout(200);
+  const s4 = await sizes();
+  check('つまみ: 矢印キーでも変えられる', near(s4.sheet, s4.vh * 0.3) && (await p.getAttribute('#sheet-handle', 'aria-label')).includes('今: 地図を広く'), JSON.stringify(s4));
+  check('JSエラーなし(つまみ)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 5) 都外（候補なし）
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 34.69, longitude: 135.5 }, permissions: ['geolocation'] });
