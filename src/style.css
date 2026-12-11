@@ -172,3 +172,14 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
 .card .susp small { display:block; color:#854d0e; }
 .badge.susp-b { color:#854d0e; border-color:#f59e0b; background:#fefce8; }
 .card .ovr.ok { background:#ecfdf3; border-color:#a7f3d0; color:#065f46; }
+/* 駐車タイマー */
+#ptimer[hidden] { display:none; }
+#ptimer { position:sticky; top:0; z-index:3; margin:0 0 6px; padding:8px 10px; border-radius:12px; background:#ecfdf3; border:1px solid #a7f3d0; color:#065f46; font-size:14px; box-shadow:0 2px 6px rgba(0,0,0,.08); }
+#ptimer.soon { background:#fffbeb; border-color:#fcd34d; color:#78350f; }
+#ptimer.over { background:#fef2f2; border-color:#fca5a5; color:#7f1d1d; }
+#ptimer .pt-row { display:flex; align-items:center; gap:8px; justify-content:space-between; }
+#ptimer .pt-main b { font-size:18px; }
+#ptimer .pt-main small { display:block; font-size:12px; opacity:.85; }
+#ptimer .pt-note { margin:4px 0 0; font-size:12px; }
+#ptimer .pt-actions { margin-top:6px; }
+.card button.park { width:100%; background:#065f46; color:#fff; border-color:#065f46; }
