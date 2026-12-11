@@ -1,0 +1,61 @@
+name: CI
+# プルリクエストごとに、単体テスト・ビルド・スマホ幅のブラウザテスト（E2E）を自動で実行する。
+# 公開（GitHub Pages へのデプロイ）は pages.yml が main への push で行う。こちらは確認だけで、何も公開・変更しない。
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: 単体テストとビルド
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  e2e:
+    name: ブラウザテスト（スマホ幅）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Playwright は実行用のライブラリだけ入れ、ブラウザはランナーに入っている Chrome を使う（ダウンロードしない）
+      - run: npm install --no-save playwright
+      - name: プレビューを起動して待つ
+        run: |
+          npm run preview -- --port 4173 --strictPort > preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:4173/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat preview.log
+          exit 1
+      - name: ブラウザテスト
+        run: |
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium-browser || command -v chromium)"
+          echo "Chrome: $CHROME_PATH"
+          npm run test:e2e
+      # 失敗したときに画面を見られるよう、テストが撮った画面写真を残す（成功時も、PRの見た目の確認に使える）
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: tests/e2e/screenshots
+          if-no-files-found: ignore
+          retention-days: 7
