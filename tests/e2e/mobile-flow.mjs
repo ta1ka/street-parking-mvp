@@ -176,6 +176,35 @@ async function ctx(opts = {}) {
   check('JSエラーなし(深夜)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 14) ここに停めた（駐車タイマー）: 残り時間・再読み込み後も残る・車の場所・カレンダー登録・終了
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.7061, longitude: 139.771729, accuracy: 10 }, permissions: ['geolocation'], acceptDownloads: true });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.card.selected button.park');
+  await p.click('.card.selected button.park');
+  await p.waitForSelector('#ptimer:not([hidden])');
+  const t1 = await p.textContent('#ptimer');
+  check('タイマー: 残り時間と期限を表示', /残り \d+分/.test(t1) && t1.includes('10:00に停めた') && t1.includes('延長不可'), t1.slice(0, 80));
+  await p.screenshot({ path: `${SHOTS}/17-parking-timer.png` });
+  await p.reload();
+  await p.waitForSelector('.intro');
+  check('タイマー: 再読み込みしても残る', !(await p.isHidden('#ptimer')) && (await p.textContent('#ptimer')).includes('残り'));
+  await p.click('#ptimer [data-pt="find"]');
+  await p.waitForSelector('.card.selected', { timeout: 5000 }).catch(() => {});
+  const id = (await p.textContent('#ptimer')).match(/No\.(\d+)/)?.[1];
+  check('タイマー: 車の場所で停めた区間を表示', !!(await p.$(`.card.selected[data-id="${id}"]`)), `No.${id}`);
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }).catch(() => null), p.click('#ptimer [data-pt="ics"]')]);
+  check('タイマー: カレンダー登録用の .ics', !!dl && dl.suggestedFilename().endsWith('.ics'), dl?.suggestedFilename());
+  await p.click('#ptimer [data-pt="end"]');
+  check('タイマー: 終了で消える', await p.isHidden('#ptimer'));
+  await p.reload();
+  await p.waitForSelector('.intro');
+  check('タイマー: 終了後は再読み込みしても出ない', await p.isHidden('#ptimer'));
+  check('JSエラーなし(タイマー)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 4) 祝日データ範囲外
 {
   const { c, p } = await ctx({ geolocation: { latitude: 35.672987, longitude: 139.762199 }, permissions: ['geolocation'] });

@@ -19,6 +19,8 @@ import { renderInfo } from './ui/info';
 import { initPlanPicker, syncPlanBar } from './ui/plan-picker';
 import { initPlaceSearch } from './ui/place-search-ui';
 import { registerServiceWorker } from './ui/service-worker';
+import { initParkingTimer, startParking } from './ui/parking-timer-ui';
+import { midpointOfLines } from './geo';
 
 const provider = createProvider();
 
@@ -136,6 +138,15 @@ function restoreAll() {
   refresh(true);
 }
 
+// ---------------------------------------------------------------- 駐車タイマー
+function parkAt(id: number) {
+  const f = state.features.find(x => x.id === id);
+  if (!f) return;
+  const c = state.candidates.find(x => x.feature.id === id);
+  startParking(f, c?.nearest ?? midpointOfLines(f.geometry.coordinates));
+  $('sheet').scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 // ---------------------------------------------------------------- 現在地
 function locate() {
   if (!('geolocation' in navigator)) {
@@ -182,11 +193,12 @@ map.on('click', e => {
 });
 
 $('content').addEventListener('click', e => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-select],[data-full],[data-fly],[data-undo],[data-restore],[data-radius],[data-closed]');
+  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-select],[data-full],[data-fly],[data-park],[data-undo],[data-restore],[data-radius],[data-closed]');
   if (!t) return;
   if (t.dataset.select) { state.outsideCardId = null; selectSegment(Number(t.dataset.select)); }
   else if (t.dataset.full) markFull(Number(t.dataset.full));
   else if (t.dataset.fly) { state.selectedId = Number(t.dataset.fly); updateMap(); flyToSelected(); }
+  else if (t.dataset.park) parkAt(Number(t.dataset.park));
   else if (t.hasAttribute('data-undo')) undoFull();
   else if (t.hasAttribute('data-restore')) restoreAll();
   else if (t.dataset.radius) { state.radiusM = Number(t.dataset.radius); refresh(true); }
@@ -213,6 +225,12 @@ initPlaceSearch(p => {
   setPickMode(false);
   state.pointLabel = p.label;
   setPoint(p.point, 'search');
+});
+// 「車の場所」: 停めた区間を選んで地図をそこへ寄せる
+initParkingTimer(t => {
+  if (!state.features.some(f => f.id === t.segmentId)) return;
+  state.outsideCardId = t.segmentId;
+  selectSegment(t.segmentId, { fromMap: true });
 });
 initPlanPicker({
   onChange: () => refresh(),
