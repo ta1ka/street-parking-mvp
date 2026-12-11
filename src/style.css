@@ -41,6 +41,8 @@ h1 { font-size:15px; margin:0; flex:1; }
 .rank { font-size:11px; background:var(--blue); color:#fff; border-radius:999px; padding:1px 8px; }
 .rank.next { background:#64748b; }
 .dist { font-size:20px; font-weight:700; }
+.walk { font-size:13px; font-weight:600; color:#374151; white-space:nowrap; }
+.card.compact .walk { font-size:12px; font-weight:400; margin-left:4px; }
 .badge { display:inline-block; font-size:11px; border-radius:999px; padding:2px 8px; border:1px solid; white-space:nowrap; }
 .badge.open { color:var(--green); border-color:var(--green); background:#ecfdf3; }
 .badge.unknown { color:var(--orange); border-color:var(--orange); background:#fff7ed; }

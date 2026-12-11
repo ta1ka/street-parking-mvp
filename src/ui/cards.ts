@@ -1,7 +1,7 @@
 // 区間のカード（一覧の1行・選択中の詳細）と、周辺のコインパーキング欄のHTML
 import type { SegmentFeature } from '../types';
 import type { Candidate } from '../search';
-import { bearingNear, formatDistance, midpointOfLines } from '../geo';
+import { bearingNear, formatDistance, formatWalk, midpointOfLines } from '../geo';
 import { evaluate, evaluatePlan } from '../rules';
 import { restrictionSpans, ruleText, type RResult } from '../restrictions';
 import { fmtHm, toJst } from '../time';
@@ -106,9 +106,11 @@ export function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | n
   const plan = plan0 ? planWithRestriction(plan0, f) : plan0;
   const rankLabel = idx === 0 ? `<span class="rank">${afterFull ? '次の候補' : '最寄り'}</span>` : idx != null ? `<span class="rank next">${idx + 1}番目</span>` : `<span class="rank next">${state.point ? '候補外' : '選択中'}</span>`;
   const dist = c ? formatDistance(c.distanceM) : '';
+  // 目的地（駅名・住所・地図で指定した地点）から探したときは、そこまで歩く時間の目安も出す。現在地からのときは出さない（車で向かうため）
+  const walk = c && state.pointSource !== 'gps' ? formatWalk(c.distanceM) : '';
   if (!selected) {
     return `<div class="card compact" data-select="${f.id}" role="button" tabindex="0" aria-label="No.${f.id}を選択">
-      ${rankLabel}<div class="grow"><b>${esc(dist)}</b> ・ No.${f.id} ${esc(p.kind ?? '')}<br>
+      ${rankLabel}<div class="grow"><b>${esc(dist)}</b>${walk ? `<span class="walk">${esc(walk)}</span>` : ''} ・ No.${f.id} ${esc(p.kind ?? '')}<br>
       ${c ? (() => { const pl = planWithRestriction(c.plan, f); return `<span class="badge ${planClass(pl)}">${esc(pl.headline)}</span>`; })() : `<span class="badge ${ev.status}">${esc(ev.label)}</span>`} <span class="detail">${yen(p.feeYen)}/${min(p.limitMin)}</span>${suspensionsFor(f).length ? ' <span class="badge susp-b">🚧 工事休止?</span>' : ''}</div><span aria-hidden="true">›</span></div>`;
   }
   const extras = [
@@ -119,7 +121,7 @@ export function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | n
   ].join('');
   const nearest = c?.nearest ?? midpointOfLines(f.geometry.coordinates);
   return `<article class="card selected" data-id="${f.id}">
-    <h2>${rankLabel}<span class="dist">${esc(dist)}</span><span class="badge occ">満空不明</span></h2>
+    <h2>${rankLabel}<span class="dist">${esc(dist)}</span>${walk ? `<span class="walk">${esc(walk)}</span>` : ''}<span class="badge occ">満空不明</span></h2>
     ${plan ? `<div class="plan ${planClass(plan)}"><div class="planhead"><span class="planfee">${esc(plan.fee)}</span><span class="planwhen">${esc(planRangeText())}</span></div><b>${esc(plan.headline)}</b><div class="detail">${esc(plan.note)}</div></div>` : ''}
     <p class="detail">${esc(ev.detail)}</p>
     ${overrideNote(f)}

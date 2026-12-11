@@ -216,6 +216,28 @@ async function ctx(opts = {}) {
   check('JSエラーなし(駐車禁止)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 17) 徒歩の目安: 駅名で探したときは「徒歩約○分」を出す。現在地から探したときは出さない
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.765, accuracy: 10 }, permissions: ['geolocation'] });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('.intro');
+  await p.fill('#place-q', '銀座駅');
+  await p.waitForSelector('#place-list li[data-i]');
+  await p.click('#place-list li[data-i="0"]');
+  await p.waitForSelector('.card.selected');
+  const head = (await p.textContent('.card.selected h2')) ?? '';
+  const m = head.match(/直線約(\d+)m徒歩約(\d+)分/);
+  // 表示の距離は10m単位に丸めているので、丸めた値から計算した分と1分までの差は許す
+  check('徒歩の目安: 駅名で探すと選択中のカードに出る', !!m && Math.abs(Number(m[2]) - Math.max(1, Math.ceil(Number(m[1]) * 1.3 / 80))) <= 1, head);
+  const rows = await p.$$eval('.card.compact', els => els.map(e => e.textContent));
+  check('徒歩の目安: 一覧の行にも出る', rows.length > 0 && rows.every(t => /直線約[\d.]+k?m徒歩約\d+分/.test(t)), (rows[0] ?? '').trim().slice(0, 50));
+  await p.screenshot({ path: `${SHOTS}/20-walk.png` });
+  await p.click('#btn-locate');
+  await p.waitForFunction(() => document.getElementById('statusline').textContent.includes('現在地'));
+  check('徒歩の目安: 現在地から探したときは出さない', !(await p.textContent('#content')).includes('徒歩約') && !!(await p.$('.card.selected')));
+  check('JSエラーなし(徒歩)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 8) 深夜の駐車可（公開データ）: 時間外でも駐車可の区間は候補に出て、青で表示
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671, accuracy: 25 }, permissions: ['geolocation'] });
