@@ -142,6 +142,7 @@ export function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | n
     </div>
     <div class="btnrow">
       ${(() => { const l = streetViewLink(nearest, bearingNear(f.geometry.coordinates, nearest)); return `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="nav sv">👀 ${esc(l.label)}</a>`; })()}
+      <button data-share="${f.id}" class="sm share">🔗 共有</button>
     </div>
     <p class="fine">標識（Pの看板に駐車禁止・駐車可の時間が書かれていることがあります）はストリートビューで確認できる場合があります。撮影時期が古いことがあるので、最終的には現地の標識に従ってください。</p>
     <p class="report"><a href="report.html?${esc(new URLSearchParams({ seg: String(f.id), when: planRangeText(), shown: plan ? `${plan.headline}（${plan.fee}）` : ev.label }).toString())}">表示が標識と違う？ 間違いを報告する</a><span>報告フォームが開きます。現在地は送られません。</span></p>

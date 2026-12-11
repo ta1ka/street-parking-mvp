@@ -12,6 +12,8 @@ import { createProvider } from './private-parking/providers';
 import { $, esc } from './ui/dom';
 import { fixedNow, nowDate, state, type PointSource } from './ui/state';
 import { hideNotice, hideToast, showNotice } from './ui/notice';
+import { initShare } from './ui/share-ui';
+import { sharedSegmentId } from './share';
 import { fitToResults, flyToSelected, map, onSegmentSelect, updateMap } from './ui/map-view';
 import { restrictionState } from './ui/plan-display';
 import { render } from './ui/render';
@@ -231,7 +233,14 @@ initPlanPicker({
 // 時刻が進むと判定が変わるので、1分ごとに再判定（判定時刻を固定していない場合）
 setInterval(() => { if (state.planStart || fixedNow) return; syncPlanBar(); if (state.point) refresh(); }, 60_000);
 
-void loadData();
+initShare();
+void loadData().then(() => {
+  // 共有リンク（?seg=区間No.）で開いたときは、その区間を選んで地図を寄せる
+  const id = sharedSegmentId(location.search);
+  if (id == null || !state.features.length) return;
+  if (state.features.some(f => f.id === id)) selectSegment(id, { fromMap: true });
+  else showNotice(`共有された区間 No.${id} は見つかりませんでした（データの更新で番号が変わった可能性があります）。`, true);
+});
 // 工事休止（参考）。無くても動く
 void loadSuspensions().then(d => { if (d) render(); });
 
