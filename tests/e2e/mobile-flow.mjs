@@ -18,7 +18,7 @@ async function ctx(opts = {}) {
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671, accuracy: 25 }, permissions: ['geolocation'] });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/01-start.png` });
   await p.click('#btn-locate');
   await p.waitForSelector('.card.selected');
@@ -96,7 +96,7 @@ async function ctx(opts = {}) {
 {
   const { c, p, errors } = await ctx({ permissions: [] });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.click('#btn-locate');
   await p.waitForSelector('#notice:not([hidden])');
   const t = await p.textContent('#notice');
@@ -216,7 +216,7 @@ async function ctx(opts = {}) {
 {
   const { c, p, errors } = await ctx();
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   const mfHref = await p.getAttribute('link[rel=manifest]', 'href');
   const mf = await (await p.request.get(new URL(mfHref, BASE).href)).json();
   check('マニフェスト（名前・アイコン）', !!mf.short_name && mf.display === 'standalone' && mf.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'));
@@ -229,8 +229,8 @@ async function ctx(opts = {}) {
   check('Service Workerが画面・データを保存', saved > 0, `${saved}件`);
   await c.setOffline(true);
   await p.reload();
-  await p.waitForSelector('.intro', { timeout: 15000 }).catch(() => {});
-  check('圏外でも開ける', !!(await p.$('.intro')) && (await p.getAttribute('#notice', 'hidden')) !== null);
+  await p.waitForSelector('body.presearch', { timeout: 15000 }).catch(() => {});
+  check('圏外でも開ける', !!(await p.$('body.presearch')) && (await p.getAttribute('#notice', 'hidden')) !== null);
   await p.click('#btn-center');
   await p.waitForSelector('.card.selected', { timeout: 5000 }).catch(() => {});
   check('圏外でも保存済みデータで検索できる', !!(await p.$('.card.selected')));
