@@ -10,6 +10,7 @@ import { evaluate, evaluatePlan, type PlanKind, type PlanResult } from './rules'
 import { applyOverrides, type OverrideData } from './overrides';
 import { restrictionDuring, restrictionSpans, ruleText, type RestrictionData, type RResult } from './restrictions';
 import { fmtHm, fmtJst, parseJstLocal, toJst } from './time';
+import { activeSuspensions, loadSuspensions, suspensionStore } from './suspensions';
 import { REPORT_REPO, navLinks, privateParkingLinks, streetViewLink } from './private-parking/links';
 import { createProvider } from './private-parking/providers';
 import { AVAILABILITY_LABEL } from './private-parking/normalize';
@@ -518,6 +519,20 @@ function overrideNote(f: SegmentFeature): string {
     ? `<p class="ovr ok">利用者の報告をもとに修正済み（${esc(o.updatedAt)}）：${esc(o.note)} ${links}</p>`
     : `<p class="ovr">利用者から報告あり（確認中）：${esc(o.note)} ${links}</p>`;
 }
+/** 工事休止（警視庁の公表資料を住所で照合した参考情報）。判定は変えず、注意として出す */
+function suspensionsFor(f: SegmentFeature) {
+  const t = toJst(nowDate());
+  const ymd = `${t.y}-${String(t.m).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;
+  return activeSuspensions(suspensionStore.data, f.id, ymd);
+}
+function suspensionNote(f: SegmentFeature): string {
+  const list = suspensionsFor(f);
+  if (!list.length) return '';
+  const items = list.map(({ work, hit, phase }) =>
+    `<li>${phase === 'soon' ? '<b>予定</b> ' : ''}${esc(hit.a)}（この区間から約${hit.d}m）のメーター等${hit.n}基：${esc(work.periodText)}。<a href="${esc(work.pdf)}" target="_blank" rel="noopener">${esc(work.name)}（PDF）</a></li>`).join('');
+  return `<div class="susp"><b>🚧 工事で休止している可能性があります（参考）</b><ul>${items}</ul>
+    <small>警視庁の公表資料の住所を地図上で照合したもので、この区間かどうかは確定できません。期間は前後することがあります。現地の表示を確認してください。</small></div>`;
+}
 function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, selected: boolean, afterFull = false): string {
   const p = f.properties;
   const ev = c?.evaluation ?? evaluate(p, toJst(nowDate()), state.holidays);
@@ -528,7 +543,7 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
   if (!selected) {
     return `<div class="card compact" data-select="${f.id}" role="button" tabindex="0" aria-label="No.${f.id}を選択">
       ${rankLabel}<div class="grow"><b>${esc(dist)}</b> ・ No.${f.id} ${esc(p.kind ?? '')}<br>
-      ${c ? (() => { const pl = planWithRestriction(c.plan, f); return `<span class="badge ${planClass(pl)}">${esc(pl.headline)}</span>`; })() : `<span class="badge ${ev.status}">${esc(ev.label)}</span>`} <span class="detail">${yen(p.feeYen)}/${min(p.limitMin)}</span></div><span aria-hidden="true">›</span></div>`;
+      ${c ? (() => { const pl = planWithRestriction(c.plan, f); return `<span class="badge ${planClass(pl)}">${esc(pl.headline)}</span>`; })() : `<span class="badge ${ev.status}">${esc(ev.label)}</span>`} <span class="detail">${yen(p.feeYen)}/${min(p.limitMin)}</span>${suspensionsFor(f).length ? ' <span class="badge susp-b">🚧 工事休止?</span>' : ''}</div><span aria-hidden="true">›</span></div>`;
   }
   const extras = [
     p.cargo ? '<span class="badge occ">貨物車用の枠あり</span>' : '',
@@ -542,6 +557,7 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
     ${plan ? `<div class="plan ${planClass(plan)}"><div class="planhead"><span class="planfee">${esc(plan.fee)}</span><span class="planwhen">${esc(planRangeText())}</span></div><b>${esc(plan.headline)}</b><div class="detail">${esc(plan.note)}</div></div>` : ''}
     <p class="detail">${esc(ev.detail)}</p>
     ${overrideNote(f)}
+    ${suspensionNote(f)}
     ${scheduleHtml(f)}
     <dl class="facts">
       <dt>手数料</dt><dd>${yen(p.feeYen)}</dd>
@@ -563,7 +579,7 @@ function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | null, se
     </div>
     <p class="fine">標識（Pの看板に駐車禁止・駐車可の時間が書かれていることがあります）はストリートビューで確認できる場合があります。撮影時期が古いことがあるので、最終的には現地の標識に従ってください。</p>
     <p class="report"><a href="report.html?${esc(new URLSearchParams({ seg: String(f.id), when: planRangeText(), shown: plan ? `${plan.headline}（${plan.fee}）` : ev.label }).toString())}">表示が標識と違う？ 間違いを報告する</a><span>報告フォームが開きます。現在地は送られません。</span></p>
-    <p class="fine">線は公式データの区間です。ナビの目的地は区間上で検索地点に近い点（目安）で、1台分の枠の位置ではありません。進入方向は現地で確認してください。工事休止は反映していません（<a href="${esc(state.meta?.source.suspensionPage ?? '#')}" target="_blank" rel="noopener">工事休止情報</a>）。必ず現地の標識・路面表示を確認してください。</p>
+    <p class="fine">線は公式データの区間です。ナビの目的地は区間上で検索地点に近い点（目安）で、1台分の枠の位置ではありません。進入方向は現地で確認してください。工事休止は警視庁が公表した工事の分だけを参考に表示しています（<a href="${esc(state.meta?.source.suspensionPage ?? '#')}" target="_blank" rel="noopener">工事休止情報</a>）。必ず現地の標識・路面表示を確認してください。</p>
   </article>`;
 }
 
@@ -748,7 +764,7 @@ function renderInfo() {
       <li>「案内上の利用時間内」は公式データの利用時間・曜日条件を日本時間で判定したものです。空車かどうかは分かりません（満空不明）。</li>
       <li>利用時間外は駐車禁止の場合があります。「無料で駐車可」ではありません。</li>
       <li>距離は検索地点から区間の線までの直線距離です。車での所要時間や進入できる道路側は推定していません。</li>
-      <li>工事・イベント等による休止は反映していません（<a href="${esc(s.suspensionPage)}" target="_blank" rel="noopener">工事休止関連情報</a>）。</li>
+      <li>工事休止: 警視庁の<a href="${esc(s.suspensionPage)}" target="_blank" rel="noopener">工事休止関連情報</a>（PDF）の設置場所の住所を、国土地理院の地名検索で地図上の位置にし、近くの区間に「休止している可能性（参考）」として表示しています${suspensionStore.data ? `（${esc(suspensionStore.data.source.pageUpdated)}更新分、${suspensionStore.data.counts.matchedSites}/${suspensionStore.data.counts.sites}か所を照合）` : ''}。緊急工事・警視庁以外の工事・イベント・故障等による休止は含まれません。</li>
       <li>使い方・注意事項は<a href="${esc(s.usagePage)}" target="_blank" rel="noopener">警視庁「使用方法と注意事項」</a>を参照してください。最終的には現地の標識・路面表示に従ってください。</li>
       <li>「満車だった」はこの端末での今回の検索にだけ反映され、他の利用者には共有されません。</li>
       <li>位置情報はボタンを押したときだけ取得し、保存・送信しません（外部サイトのリンクを開いた場合は、その検索地点がリンク先に渡ります）。</li>
@@ -757,6 +773,8 @@ function renderInfo() {
 }
 
 void loadData();
+// 工事休止（参考）。無くても動く
+void loadSuspensions().then(d => { if (d) render(); });
 
 // ---------------------------------------------------------------- 時間帯の入力
 function planRangeText(): string {
