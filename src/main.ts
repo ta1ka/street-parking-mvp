@@ -10,6 +10,7 @@ import { toJst } from './time';
 import { loadSuspensions } from './suspensions';
 import { createProvider } from './private-parking/providers';
 import { $, esc } from './ui/dom';
+import { initSheetHandle } from './ui/sheet-handle';
 import { fixedNow, nowDate, state, type PointSource } from './ui/state';
 import { hideNotice, hideToast, showNotice } from './ui/notice';
 import { fitToResults, flyToSelected, map, onSegmentSelect, updateMap } from './ui/map-view';
@@ -227,6 +228,8 @@ initPlanPicker({
   new ResizeObserver(sync).observe(topbar);
   sync();
 }
+// 下部パネルの高さを変えるつまみ（スマホ幅）。段階を切り替えたら地図の大きさを合わせる
+initSheetHandle(() => map.resize());
 
 // 時刻が進むと判定が変わるので、1分ごとに再判定（判定時刻を固定していない場合）
 setInterval(() => { if (state.planStart || fixedNow) return; syncPlanBar(); if (state.point) refresh(); }, 60_000);
