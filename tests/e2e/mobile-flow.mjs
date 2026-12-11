@@ -18,7 +18,7 @@ async function ctx(opts = {}) {
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671, accuracy: 25 }, permissions: ['geolocation'] });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/01-start.png` });
   await p.click('#btn-locate');
   await p.waitForSelector('.card.selected');
@@ -96,7 +96,7 @@ async function ctx(opts = {}) {
 {
   const { c, p, errors } = await ctx({ permissions: [] });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.click('#btn-locate');
   await p.waitForSelector('#notice:not([hidden])');
   const t = await p.textContent('#notice');
