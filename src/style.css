@@ -1,4 +1,4 @@
-:root { --sheet-h:50vh; --blue:#0b5cad; --green:#1a7f37; --orange:#b45f00; --gray:#6b7280; --red:#c62828; --bg:#fff; --line:#e5e7eb; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+:root { --top:136px; --sheet-h:50vh; --blue:#0b5cad; --green:#1a7f37; --orange:#b45f00; --gray:#6b7280; --red:#c62828; --bg:#fff; --line:#e5e7eb; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
 * { box-sizing: border-box; }
 html, body { margin:0; height:100%; overflow:hidden; color:#111; }
 button { font: inherit; border:1px solid #cbd5e1; background:#fff; border-radius:10px; padding:8px 10px; min-height:40px; cursor:pointer; }
@@ -10,12 +10,24 @@ button:disabled { opacity:.5; }
 #topbar { position:fixed; top:0; left:0; right:0; z-index:5; background:rgba(255,255,255,.96); border-bottom:1px solid var(--line); padding:6px 8px calc(6px); padding-top:max(6px, env(safe-area-inset-top)); }
 #topbar .row { display:flex; gap:6px; align-items:center; }
 #topbar .row.actions { margin-top:4px; }
+#topbar .row.place { margin-top:4px; position:relative; }
+#place-q { flex:1; min-width:0; font:inherit; font-size:16px; /* 16px未満だとiOSが入力時に拡大する */ border:1px solid #cbd5e1; border-radius:10px; padding:6px 10px; min-height:38px; background:#f8fafc; }
+#place-q:focus { outline:2px solid var(--blue); outline-offset:-1px; background:#fff; }
+#place-list { position:absolute; left:0; right:0; top:calc(100% + 4px); margin:0; padding:4px 0; list-style:none; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.15); max-height:min(60vh, 420px); overflow-y:auto; z-index:6; }
+#place-list li { padding:9px 12px; cursor:pointer; display:flex; gap:8px; align-items:baseline; }
+#place-list li[aria-selected="true"], #place-list li:hover { background:#eff6ff; }
+#place-list li .pl-label { font-weight:600; font-size:15px; }
+#place-list li .pl-detail { color:var(--gray); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+#place-list li.pl-status { cursor:default; color:var(--gray); font-size:13px; }
+#place-list li.pl-status:hover { background:none; }
+#place-list li.pl-note { cursor:default; color:var(--gray); font-size:11px; border-top:1px solid var(--line); margin-top:4px; padding-top:6px; }
+#place-list li.pl-note:hover { background:none; }
 #topbar .row.actions button { flex:1; font-size:13px; padding:6px 4px; }
 #topbar .row.actions button.primary { flex:1.4; }
 h1 { font-size:15px; margin:0; flex:1; }
 .tag { font-size:10px; background:#eef2ff; color:#3730a3; border-radius:4px; padding:1px 4px; vertical-align:middle; }
-#map { position:fixed; top:92px; left:0; right:0; bottom:var(--sheet-h); }
-#crosshair { position:fixed; left:50%; top:calc(92px + (100vh - 92px - var(--sheet-h))/2); transform:translate(-50%,-50%); font-size:22px; color:rgba(11,92,173,.7); pointer-events:none; z-index:2; }
+#map { position:fixed; top:var(--top); left:0; right:0; bottom:var(--sheet-h); }
+#crosshair { position:fixed; left:50%; top:calc(var(--top) + (100vh - var(--top) - var(--sheet-h))/2); transform:translate(-50%,-50%); font-size:22px; color:rgba(11,92,173,.7); pointer-events:none; z-index:2; }
 #sheet { position:fixed; left:0; right:0; bottom:0; height:50vh; overflow-y:auto; background:var(--bg); border-top:1px solid var(--line); box-shadow:0 -4px 16px rgba(0,0,0,.08); z-index:4; padding:8px 10px calc(12px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling:touch; }
 #statusline { font-size:12px; color:#374151; display:flex; flex-wrap:wrap; gap:4px 10px; }
 #statusline .override { color:#b45309; font-weight:600; }
@@ -75,8 +87,8 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
 }
 @media (min-width: 900px) {
   #map { bottom:0; right:420px; }
-  #sheet { left:auto; width:420px; top:92px; height:auto; border-left:1px solid var(--line); border-top:none; }
-  #crosshair { left:calc((100vw - 420px)/2); top:calc(92px + (100vh - 92px)/2); }
+  #sheet { left:auto; width:420px; top:var(--top); height:auto; border-left:1px solid var(--line); border-top:none; }
+  #crosshair { left:calc((100vw - 420px)/2); top:calc(var(--top) + (100vh - var(--top))/2); }
   #toast { left:calc((100vw - 420px)/2); bottom:20px; }
 }
 
