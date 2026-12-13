@@ -50,6 +50,16 @@ npm run test:e2e                     # スマホ幅(390x844)で主要フロー�
 
 公開URLを開くとリポジトリの中身（コード・取り込んだ公式データ）も誰でも見られる状態になります。
 
+### リンクを貼ったときの表示（OGP）
+
+公開URLを LINE・X・Slack などに貼ると、題名・説明・画像のカードが出ます。
+
+- タグは、ビルド時に `vite.config.ts` がトップページの `<head>` に差し込みます（内容は `src/og-tags.ts`）
+- 画像とURLは絶対URLで書く必要があるので、公開URLを使います。GitHub Actions でビルドしたときは、GitHub Pages のURL（`https://<ユーザー名>.github.io/<リポジトリ名>/`）を自動で使います。独自ドメインなど別のURLで公開するときは、ビルド時に環境変数 `SITE_URL` で指定します
+- 手元のビルドでは公開URLが分からないので、題名と説明だけを入れます
+- 画像（`public/og.png`、1200×630）を作り直すとき: `node scripts/make-og-image.mjs`（E2E と同じく Playwright と Chrome が必要）
+- カードの内容は各サービス側に保存されるので、変えてもすぐには反映されないことがあります
+
 ## ホーム画面に追加・圏外でも開く（PWA）
 
 - スマホのブラウザで「ホーム画面に追加」すると、アプリのように全画面で起動します（`public/manifest.webmanifest`、アイコンは `node scripts/make-icons.mjs` で生成）。
@@ -245,6 +255,8 @@ src/suspensions.ts           工事休止（参考表示）の期間判定
 public/sw.js                 Service Worker（圏外でも開く）
 public/manifest.webmanifest  ホーム画面に追加の設定
 scripts/make-icons.mjs       ホーム画面用アイコンの生成
+src/og-tags.ts               リンクを貼ったときの題名・説明・画像（OGP）のタグ
+scripts/make-og-image.mjs    リンクを貼ったときに出る画像（public/og.png）の生成
 src/rules.ts                 利用条件の判定（日本時間・祝日・要確認）
 src/geo.ts                   区間（折れ線）への最短直線距離
 src/search.ts                候補の絞り込み・並べ替え

@@ -312,6 +312,22 @@ async function ctx(opts = {}) {
   check('JSエラーなし(駅名・住所検索)', errors.filter(e => !/住所検索に失敗/.test(e)).length === 0, errors.join(' | '));
   await c.close();
 }
+// 20) リンクを貼ったときの表示（OGP）: 題名・説明のタグと、カード用の画像
+{
+  const { c, p } = await ctx();
+  const html = await (await p.request.get(BASE)).text();
+  const metaOf = k => html.match(new RegExp(`<meta (?:name|property)="${k}" content="([^"]*)"`))?.[1];
+  check('OGP: トップページに題名と説明が入る', (metaOf('og:title') ?? '').includes('路上パーキング案内') && (metaOf('description') ?? '').includes('空き状況は分かりません') && metaOf('og:description') === metaOf('description'), metaOf('og:title'));
+  // 画像とURLは絶対URLでないと読まれない。公開URLが分からないビルド（手元）では付けず、付くときは必ず https で始まる
+  const img = metaOf('og:image'), url = metaOf('og:url'), card = metaOf('twitter:card');
+  check('OGP: 画像とURLは、絶対URLで書けるときだけ付く', img === undefined ? url === undefined && card === 'summary' : /^https:\/\/.+\/og\.png$/.test(img) && /^https:\/\/.+\/$/.test(url ?? '') && card === 'summary_large_image', img ?? '（公開URLが分からないビルドなので、なし）');
+  const res = await p.request.get(BASE + 'og.png');
+  const png = await res.body();
+  const size = png.length > 24 ? `${png.readUInt32BE(16)}×${png.readUInt32BE(20)}` : '';
+  check('OGP: カード用の画像（1200×630 の PNG）を配信', res.status() === 200 && png.subarray(1, 4).toString('latin1') === 'PNG' && size === '1200×630' && png.length < 300_000, `${size} ${Math.round(png.length / 1024)}KB`);
+  check('OGP: 報告フォームのページには付けない', !(await (await p.request.get(BASE + 'report.html')).text()).includes('og:title'));
+  await c.close();
+}
 // 6) データ欠損
 {
   const { c, p } = await ctx();
