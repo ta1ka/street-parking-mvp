@@ -239,6 +239,7 @@ src/ui/plan-picker.ts        時間帯のバーとドラム式ピッカー
 src/ui/place-search-ui.ts    駅名・住所の入力欄と候補一覧
 src/ui/plan-display.ts       判定の見せ方（公開データの駐車規制を重ねる）
 src/ui/info.ts               ⓘ（データと注意事項）
+src/ui/presearch.ts          検索前の画面（下のシートを小さくして地図を広げる）
 src/ui/state.ts              画面の状態・判定時刻
 src/suspensions.ts           工事休止（参考表示）の期間判定
 public/sw.js                 Service Worker（圏外でも開く）
