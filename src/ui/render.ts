@@ -3,6 +3,7 @@ import { fmtJst, toJst } from '../time';
 import { $, esc } from './dom';
 import { fixedNow, nowDate, state } from './state';
 import { cardHtml, externalHtml } from './cards';
+import { setPresearch } from './presearch';
 
 export function render() {
   const now = toJst(nowDate());
@@ -14,22 +15,20 @@ export function render() {
   ].join('');
 
   const content = $('content');
-  if (!state.features.length) { content.innerHTML = ''; return; }
+  setPresearch(false);
+  if (!state.features.length) { content.innerHTML = ''; setPresearch(!state.point); return; }
   if (!state.point && state.outsideCardId != null) {
     // 検索前に地図の区間をタップした場合も、その区間の詳細を必ず出す
     const f = state.features.find(x => x.id === state.outsideCardId);
     if (f) {
-      content.innerHTML = cardHtml(null, f, null, true) + '<p class="fine">近い順の候補を見るには「現在地から探す」か「地図の中心で」を押してください。</p>';
+      content.innerHTML = cardHtml(null, f, null, true) + '<p class="fine">近い順の候補を見るには「現在地から探す」か「地図の中心で探す」を押してください。</p>';
       return;
     }
   }
   if (!state.point) {
-    content.innerHTML = `<div class="intro">
-      <p><b>「現在地から探す」</b>で、指定した時間帯（初期値は今から60分）に停められそうな路上の時間制限駐車区間（パーキング・メーター／チケット）を近い順に表示します。</p>
-      <p>目的地の近くで探すときは、上の欄に<b>駅名・住所</b>を入れるか、地図を動かして<b>「地図の中心で探す」</b>、または<b>「タップで指定」</b>を使ってください。</p>
-      <p class="fine">位置情報はボタンを押したときだけ取得し、保存・送信しません。データ: 警視庁オープンデータ（${esc(state.meta?.source.sourceUpdated ?? '更新日不明')}更新）。</p>
-      <p class="fine"><a href="privacy.html">プライバシーと外部送信</a></p>
-    </div>`;
+    // 検索前は説明文を出さず、下のシートを小さくして地図を広く見せる
+    content.innerHTML = '';
+    setPresearch(true);
     return;
   }
 
