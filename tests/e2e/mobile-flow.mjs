@@ -14,11 +14,27 @@ async function ctx(opts = {}) {
   p.on('console', m => { if (m.type() === 'error' && !/cyberjapandata|Failed to load resource|ERR_/.test(m.text())) errors.push(m.text()); });
   return { c, p, errors };
 }
+// 19) データの読み込みが終わる前に検索しても、読み込みが終わったら候補を出す（遅い回線を想定して、区間データを止めておく）
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671, accuracy: 25 }, permissions: ['geolocation'] });
+  let release;
+  const held = new Promise(res => { release = res; });
+  await c.route('**/data/segments.geojson', async r => { await held; await r.continue().catch(() => {}); });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.click('#btn-locate');
+  await p.waitForFunction(() => document.getElementById('statusline').textContent.includes('現在地'));
+  check('読み込み前の検索: まだ候補は出ていない', !(await p.$('.card')) && !(await p.$('.empty')));
+  release();
+  await p.waitForSelector('.card.selected', { timeout: 10000 }).catch(() => {});
+  check('読み込み前に検索しても、読み込みが終わったら候補を出す', !!(await p.$('.card.selected')) && !(await p.$('.empty')), ((await p.textContent('#content')) ?? '').trim().slice(0, 40));
+  check('JSエラーなし(読み込み前の検索)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 1) 現在地 → 最寄り → 満車だった → 次 → 取り消し
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671, accuracy: 25 }, permissions: ['geolocation'] });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.waitForTimeout(1500); await p.screenshot({ path: `${SHOTS}/01-start.png` });
   await p.click('#btn-locate');
   await p.waitForSelector('.card.selected');
@@ -98,8 +114,11 @@ async function ctx(opts = {}) {
   const beacon = [];
   p.on('request', r => { if (r.url().includes('cloudflareinsights')) beacon.push(r.url()); });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
-  check('案内文からプライバシーページへのリンク', (await p.getAttribute('.intro a[href="privacy.html"]', 'href')) === 'privacy.html');
+  await p.waitForSelector('body.presearch');
+  check('最初の画面からプライバシーページへのリンク', (await p.getAttribute('#statusline a[href="privacy.html"]', 'href')) === 'privacy.html');
+  await p.click('#btn-info');
+  check('ⓘ（データと注意事項）からもプライバシーページへのリンク', !!(await p.$('#info[open] a[href="privacy.html"]')));
+  await p.keyboard.press('Escape');
   await p.waitForTimeout(500);
   check('トークン未設定なら計測しない', beacon.length === 0 && !(await p.$('script[src*="cloudflareinsights"]')), beacon.join(','));
   await p.goto(BASE + 'privacy.html');
@@ -118,7 +137,7 @@ async function ctx(opts = {}) {
 {
   const { c, p, errors } = await ctx({ permissions: [] });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.click('#btn-locate');
   await p.waitForSelector('#notice:not([hidden])');
   const t = await p.textContent('#notice');
@@ -136,7 +155,7 @@ async function ctx(opts = {}) {
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.7061, longitude: 139.771729, accuracy: 10 }, permissions: ['geolocation'] });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.click('#btn-locate');
   await p.waitForSelector('.card.selected');
   await p.waitForTimeout(500);
@@ -149,7 +168,7 @@ async function ctx(opts = {}) {
   check('工事休止でも判定は変えない（参考扱い）', note.includes('参考') && note.includes('確定できません'));
   await p.screenshot({ path: `${SHOTS}/16-suspension.png` });
   await p.goto(BASE + '?at=2026-10-01T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.click('#btn-locate');
   await p.waitForSelector('.card.selected');
   await p.waitForTimeout(300);
@@ -220,7 +239,7 @@ async function ctx(opts = {}) {
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.765, accuracy: 10 }, permissions: ['geolocation'] });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.fill('#place-q', '銀座駅');
   await p.waitForSelector('#place-list li[data-i]');
   await p.click('#place-list li[data-i="0"]');
@@ -286,7 +305,7 @@ async function ctx(opts = {}) {
     ]) });
   });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.fill('#place-q', '渋谷駅');
   await p.waitForSelector('#place-list li[data-i]');
   check('駅名の候補', (await p.textContent('#place-list li[data-i]')).includes('渋谷駅'));
@@ -327,26 +346,60 @@ async function ctx(opts = {}) {
 // 11) ホーム画面に追加・一度開けば圏外でも開ける（Service Worker）
 {
   const { c, p, errors } = await ctx();
+  // ページ内の async な条件が真になるまで待つ（waitForFunction は async の関数を1回しか調べないので使えない）
+  const until = async (fn, arg, timeout = 20000) => {
+    for (const end = Date.now() + timeout; ;) {
+      const v = await p.evaluate(fn, arg).catch(() => null);
+      if (v || Date.now() > end) return v;
+      await p.waitForTimeout(200);
+    }
+  };
+  // 遅い回線を想定: 初回、区間データは Service Worker が動き始めた少し後に届く（この場合も保存されること）
+  let slow = true;
+  await c.route('**/data/segments.geojson', async r => {
+    if (slow) { slow = false; await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(500); }
+    await r.continue().catch(() => {});
+  });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   const mfHref = await p.getAttribute('link[rel=manifest]', 'href');
   const mf = await (await p.request.get(new URL(mfHref, BASE).href)).json();
   check('マニフェスト（名前・アイコン）', !!mf.short_name && mf.display === 'standalone' && mf.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'));
   check('ホーム画面用アイコンが取れる', (await p.request.get(new URL('icons/apple-touch-icon.png', BASE).href)).ok());
-  const saved = await p.waitForFunction(async () => {
+  const saved = (await until(async () => {
     if (!(await caches.keys()).includes('sp-app-v1')) return false;
     const urls = (await (await caches.open('sp-app-v1')).keys()).map(r => r.url);
     return urls.some(u => u.endsWith('/data/segments.geojson')) && urls.some(u => /\/assets\/.*\.js$/.test(u)) ? urls.length : false;
-  }, null, { timeout: 20000 }).then(h => h.jsonValue()).catch(() => 0);
-  check('Service Workerが画面・データを保存', saved > 0, `${saved}件`);
-  await c.setOffline(true);
+  })) || 0;
+  check('Service Workerが画面・データを保存（遅れて届いた区間データも）', saved > 0, `${saved}件`);
+  // 古いファイルの掃除: 「今回のファイルと名前が同じでハッシュだけ違い、サーバーにもう無いもの」だけ消す。
+  // 今回の一覧に無いだけのファイル（後から読み込む地図ライブラリ・別のページのファイル）は消さない
+  const names = await p.evaluate(async () => {
+    const cache = await caches.open('sp-app-v1');
+    const js = new URL(document.querySelector('script[type=module][src]').src).pathname;
+    const stale = js.replace(/-[\w-]{8}\.js$/, '-OLDOLD00.js'), other = js.replace(/[^/]+$/, 'another-page-AAAAAAAA.js');
+    await cache.put(stale, new Response('old'));
+    await cache.put(other, new Response('other'));
+    return { js, stale, other };
+  });
   await p.reload();
-  await p.waitForSelector('.intro', { timeout: 15000 }).catch(() => {});
-  check('圏外でも開ける', !!(await p.$('.intro')) && (await p.getAttribute('#notice', 'hidden')) !== null);
-  await p.click('#btn-center');
+  await p.waitForSelector('body.presearch');
+  await until(async s => !(await (await caches.open('sp-app-v1')).match(s)), names.stale, 10000);
+  const kept = await p.evaluate(async n => { const cache = await caches.open('sp-app-v1'); return { stale: !!(await cache.match(n.stale)), other: !!(await cache.match(n.other)), js: !!(await cache.match(n.js)) }; }, names);
+  check('古いハッシュのファイルだけを消す（一覧に無いだけのファイルは残す）', names.stale !== names.js && !kept.stale && kept.other && kept.js, JSON.stringify(kept));
+  // 別のページ（報告フォーム）を開いた直後に圏外になっても、トップにはトップの画面が出ること（画面はページごとに保存する）
+  await p.goto(BASE + 'report.html?seg=1');
+  await until(async () => (await (await caches.open('sp-app-v1')).keys()).some(r => r.url.endsWith('/report.html')), null, 10000);
+  await c.setOffline(true);
+  await p.goto(BASE + '?at=2026-12-08T10:00').catch(() => {});
+  await p.waitForSelector('body.presearch', { timeout: 15000 }).catch(() => {});
+  check('圏外でも開ける（別のページを開いたあとでも、トップにはトップの画面）', !!(await p.$('body.presearch')) && (await p.getAttribute('#notice', 'hidden')) !== null, await p.title());
+  await p.click('#btn-center', { timeout: 5000 }).catch(() => {});
   await p.waitForSelector('.card.selected', { timeout: 5000 }).catch(() => {});
   check('圏外でも保存済みデータで検索できる', !!(await p.$('.card.selected')));
   await p.screenshot({ path: `${SHOTS}/14-offline.png` });
+  await p.goto(BASE + 'report.html?seg=1').catch(() => {});
+  check('圏外でも、開いたことのある別のページはそのページが出る', (await p.title()).includes('報告'), await p.title());
   check('JSエラーなし(圏外)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
