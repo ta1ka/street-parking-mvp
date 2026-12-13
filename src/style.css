@@ -28,7 +28,17 @@ h1 { font-size:15px; margin:0; flex:1; }
 .tag { font-size:10px; background:#eef2ff; color:#3730a3; border-radius:4px; padding:1px 4px; vertical-align:middle; }
 #map { position:fixed; top:var(--top); left:0; right:0; bottom:var(--sheet-h); }
 #crosshair { position:fixed; left:50%; top:calc(var(--top) + (100vh - var(--top) - var(--sheet-h))/2); transform:translate(-50%,-50%); font-size:22px; color:rgba(11,92,173,.7); pointer-events:none; z-index:2; }
-#sheet { position:fixed; left:0; right:0; bottom:0; height:50vh; overflow-y:auto; background:var(--bg); border-top:1px solid var(--line); box-shadow:0 -4px 16px rgba(0,0,0,.08); z-index:4; padding:8px 10px calc(12px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling:touch; }
+#sheet { position:fixed; left:0; right:0; bottom:0; height:var(--sheet-h); overflow-y:auto; background:var(--bg); border-top:1px solid var(--line); box-shadow:0 -4px 16px rgba(0,0,0,.08); z-index:4; padding:8px 10px calc(12px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling:touch; }
+/* 下部パネルの高さを変えるつまみ（パネルの上端にまたがって出す）。選んだ高さは --sheet-size に入れ、地図・パネル・トーストの位置の基準 --sheet-h に反映する。
+   検索前（body.presearch）は、パネルを中身の高さにして --sheet-h を画面側で上書きするので、つまみは出さない */
+:root { --sheet-h:var(--sheet-size, 50vh); }
+#sheet-handle { position:fixed; left:50%; bottom:calc(var(--sheet-h) - 13px); transform:translateX(-50%); z-index:4; width:64px; height:26px; min-height:0; padding:0; border-radius:13px; border:1px solid #cbd5e1; background:#fff; box-shadow:0 -2px 6px rgba(0,0,0,.12); cursor:ns-resize; touch-action:none; }
+#sheet-handle::before { content:""; display:block; width:34px; height:4px; margin:0 auto; border-radius:2px; background:#9ca3af; }
+#sheet-handle::after { content:""; position:absolute; inset:-9px -14px; } /* 指で押しやすいよう、当たり判定だけ広げる */
+#sheet-handle:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+body.presearch #sheet-handle { display:none; }
+/* 「一覧を広く」のときは地図が細い帯になり、拡大・縮小ボタンが収まらないので隠す（指でつまむ操作は使える） */
+@media (max-width: 899px) { :root[data-sheet="high"] #map .maplibregl-ctrl-top-right { display:none; } }
 #statusline { font-size:12px; color:#374151; display:flex; flex-wrap:wrap; gap:4px 10px; }
 #statusline .override { color:#b45309; font-weight:600; }
 #statusline a { margin-left:auto; color:var(--gray); }
@@ -76,7 +86,7 @@ button.linkish { border:none; background:none; color:#0b5cad; text-decoration:un
 .toggles label { display:flex; gap:4px; align-items:center; }
 .intro { font-size:14px; line-height:1.6; }
 #toast[hidden] { display:none; }
-#toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(var(--sheet-h) + 10px); z-index:6; background:#111827; color:#fff; padding:8px 12px; border-radius:10px; font-size:13px; display:flex; gap:10px; align-items:center; max-width:94vw; }
+#toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(var(--sheet-h) + 24px); z-index:6; background:#111827; color:#fff; padding:8px 12px; border-radius:10px; font-size:13px; display:flex; gap:10px; align-items:center; max-width:94vw; }
 #toast button { min-height:30px; padding:2px 10px; background:#fff; color:#111; }
 dialog { border:none; border-radius:14px; max-width:560px; width:92vw; max-height:85vh; padding:14px; }
 dialog h2 { font-size:16px; margin:.2em 0 .5em; }
@@ -91,6 +101,7 @@ dialog p, dialog li { font-size:13px; line-height:1.6; }
   #sheet { left:auto; width:420px; top:var(--top); height:auto; border-left:1px solid var(--line); border-top:none; }
   #crosshair { left:calc((100vw - 420px)/2); top:calc(var(--top) + (100vh - var(--top))/2); }
   #toast { left:calc((100vw - 420px)/2); bottom:20px; }
+  #sheet-handle { display:none; }
 }
 
 .badge.partial { color:#8a6100; border-color:#d19a00; background:#fffbeb; }
