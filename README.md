@@ -83,7 +83,7 @@ npm run test:e2e                     # スマホ幅(390x844)で主要フロー�
 
 ## プライバシーと利用状況の計測
 
-- `public/privacy.html`（画面の「ⓘ」と案内文からリンク）に、扱う情報と外部への送信先を一覧にしています（電気通信事業法の外部送信規律にもとづく公表を兼ねる）。**送信先や送る情報が変わる機能を足したら、このページも更新します。**
+- `public/privacy.html`（画面の「ⓘ」と、検索前の「判定時刻」の行の右端からリンク）に、扱う情報と外部への送信先を一覧にしています（電気通信事業法の外部送信規律にもとづく公表を兼ねる）。**送信先や送る情報が変わる機能を足したら、このページも更新します。**
 - 利用状況の計測は Cloudflare Web Analytics（Cookie なし・無料）。GitHub の Variables に `CF_ANALYTICS_TOKEN` を登録したときだけ有効になります。手順は `docs/ANALYTICS.md`。
 - Do Not Track / Global Privacy Control の設定、`privacy.html` の「この端末では計測しない」で計測を止められます。
 

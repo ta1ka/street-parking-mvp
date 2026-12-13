@@ -12,6 +12,8 @@ export function render() {
     `<span class="${fixedNow ? 'override' : ''}">判定時刻 ${fmtJst(now)} 日本時間${fixedNow ? '（指定）' : ''}</span>`,
     state.point ? `<span>検索地点: ${srcLabel[state.pointSource!]}</span>` : '',
     state.meta?.dataset === 'demo' ? '<span class="override">デモデータ</span>' : '',
+    // 検索前は説明文を出さないので、プライバシーページへのリンクはこの行の右端に置く（シートの高さは増えない）
+    !state.point ? '<a href="privacy.html">プライバシーと外部送信</a>' : '',
   ].join('');
 
   const content = $('content');
