@@ -245,12 +245,15 @@ async function ctx(opts = {}) {
   const s3 = await sizes();
   check('つまみ: 引いている間は指に付いてくる', near(mid.sheet, s2.sheet + 150), JSON.stringify(mid));
   check('つまみ: 上に引いて離すと一覧が広くなる', s3.sheet > s3.vh * 0.7 && s3.map >= 60 && near(s3.canvas, s3.map), JSON.stringify(s3));
+  check('つまみ: 一覧を広くしている間は、細い地図に収まらない拡大・縮小ボタンを隠し、出典表示をたたむ', (await p.isHidden('#map .maplibregl-ctrl-zoom-in')) && !(await p.$('#map .maplibregl-ctrl-attrib.maplibregl-compact-show')) && (await p.isVisible('#map .maplibregl-ctrl-attrib-button')));
+  await p.screenshot({ path: `${SHOTS}/18-sheet-high.png` });
   await p.focus('#sheet-handle');
   await p.keyboard.press('ArrowDown');
   await p.keyboard.press('ArrowDown');
   await p.waitForTimeout(200);
   const s4 = await sizes();
   check('つまみ: 矢印キーでも変えられる', near(s4.sheet, s4.vh * 0.3) && (await p.getAttribute('#sheet-handle', 'aria-label')).includes('今: 地図を広く'), JSON.stringify(s4));
+  check('つまみ: 地図を広げると拡大・縮小ボタンが戻る', await p.isVisible('#map .maplibregl-ctrl-zoom-in'));
   check('JSエラーなし(つまみ)', errors.length === 0, errors.join(' | '));
   await c.close();
 }

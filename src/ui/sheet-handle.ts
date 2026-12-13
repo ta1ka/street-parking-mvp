@@ -26,6 +26,9 @@ export function initSheetHandle(onResize: () => void) {
   const apply = (s: SheetSize) => {
     size = s;
     root.style.setProperty('--sheet-size', CSS_HEIGHT[s]);
+    root.dataset.sheet = s; // style.css から段階を見分ける用（「一覧を広く」のときに地図のボタンを隠す）
+    // 「一覧を広く」では地図が細い帯になる。開いたままの出典表示は帯を覆ってしまうので、たたむ（「i」を押せばまた開ける。地図を動かしたときの MapLibre の動きと同じ）
+    if (s === 'high') document.querySelector('#map .maplibregl-ctrl-attrib.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
     handle.dataset.size = s;
     handle.setAttribute('aria-label', `パネルの高さを変える（今: ${SHEET_LABEL[s]}。押すと「${SHEET_LABEL[nextSheetSize(s)]}」にします。上下に引いても変えられます）`);
     onResize();

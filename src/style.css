@@ -37,6 +37,8 @@ h1 { font-size:15px; margin:0; flex:1; }
 #sheet-handle::after { content:""; position:absolute; inset:-9px -14px; } /* 指で押しやすいよう、当たり判定だけ広げる */
 #sheet-handle:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 body.presearch #sheet-handle { display:none; }
+/* 「一覧を広く」のときは地図が細い帯になり、拡大・縮小ボタンが収まらないので隠す（指でつまむ操作は使える） */
+@media (max-width: 899px) { :root[data-sheet="high"] #map .maplibregl-ctrl-top-right { display:none; } }
 #statusline { font-size:12px; color:#374151; display:flex; flex-wrap:wrap; gap:4px 10px; }
 #statusline .override { color:#b45309; font-weight:600; }
 #statusline a { margin-left:auto; color:var(--gray); }
