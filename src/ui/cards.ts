@@ -109,7 +109,8 @@ export function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | n
   // 目的地（駅名・住所・地図で指定した地点）から探したときは、そこまで歩く時間の目安も出す。現在地からのときは出さない（車で向かうため）
   const walk = c && state.pointSource !== 'gps' ? formatWalk(c.distanceM) : '';
   if (!selected) {
-    return `<div class="card compact" data-select="${f.id}" role="button" tabindex="0" aria-label="No.${f.id}を選択">
+    // aria-label は付けない: 付けると読み上げが「No.○を選択」だけになり、順位・距離・徒歩の目安・判定・料金が伝わらない（中の文字がそのまま読まれる）
+    return `<div class="card compact" data-select="${f.id}" role="button" tabindex="0">
       ${rankLabel}<div class="grow"><b>${esc(dist)}</b>${walk ? `<span class="walk">${esc(walk)}</span>` : ''} ・ No.${f.id} ${esc(p.kind ?? '')}<br>
       ${c ? (() => { const pl = planWithRestriction(c.plan, f); return `<span class="badge ${planClass(pl)}">${esc(pl.headline)}</span>`; })() : `<span class="badge ${ev.status}">${esc(ev.label)}</span>`} <span class="detail">${yen(p.feeYen)}/${min(p.limitMin)}</span>${suspensionsFor(f).length ? ' <span class="badge susp-b">🚧 工事休止?</span>' : ''}</div><span aria-hidden="true">›</span></div>`;
   }

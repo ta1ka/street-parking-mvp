@@ -250,6 +250,9 @@ async function ctx(opts = {}) {
   check('徒歩の目安: 駅名で探すと選択中のカードに出る', !!m && Math.abs(Number(m[2]) - Math.max(1, Math.ceil(Number(m[1]) * 1.3 / 80))) <= 1, head);
   const rows = await p.$$eval('.card.compact', els => els.map(e => e.textContent));
   check('徒歩の目安: 一覧の行にも出る', rows.length > 0 && rows.every(t => /直線約[\d.]+k?m徒歩約\d+分/.test(t)), (rows[0] ?? '').trim().slice(0, 50));
+  // 読み上げ（ボタンの名前）でも、順位・距離・徒歩の目安・判定・料金が伝わること
+  const spoken = await p.getByRole('button', { name: /番目.*直線約[\d.]+k?m.*徒歩約\d+分.*No\.\d+.*円/ }).count();
+  check('徒歩の目安: 一覧の行は、読み上げでも順位・距離・徒歩・料金が伝わる', spoken === rows.length && spoken > 0, `${spoken}/${rows.length}行`);
   await p.screenshot({ path: `${SHOTS}/20-walk.png` });
   await p.click('#btn-locate');
   await p.waitForFunction(() => document.getElementById('statusline').textContent.includes('現在地'));
