@@ -19,6 +19,7 @@ h1 { font-size:15px; margin:0; flex:1; }
 #sheet { position:fixed; left:0; right:0; bottom:0; height:50vh; overflow-y:auto; background:var(--bg); border-top:1px solid var(--line); box-shadow:0 -4px 16px rgba(0,0,0,.08); z-index:4; padding:8px 10px calc(12px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling:touch; }
 #statusline { font-size:12px; color:#374151; display:flex; flex-wrap:wrap; gap:4px 10px; }
 #statusline .override { color:#b45309; font-weight:600; }
+#statusline a { margin-left:auto; color:var(--gray); }
 #notice { margin:6px 0; padding:8px 10px; border-radius:8px; background:#fff7ed; border:1px solid #fed7aa; font-size:13px; }
 #notice.error { background:#fef2f2; border-color:#fecaca; }
 .card { border:1px solid var(--line); border-radius:12px; padding:10px; margin:8px 0; background:#fff; }
