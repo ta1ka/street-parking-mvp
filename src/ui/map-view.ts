@@ -25,6 +25,14 @@ export const map = new maplibregl.Map({
   style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#eef1f4' } }] },
   center: [139.7671, 35.6812],
   zoom: 12,
+  // 地図のボタンの説明（マウスを載せたときに出る文字・読み上げ）を日本語にする。指定しないと英語（Zoom in など）になる
+  locale: {
+    'Map.Title': '地図',
+    'NavigationControl.ZoomIn': '拡大',
+    'NavigationControl.ZoomOut': '縮小',
+    'AttributionControl.ToggleAttribution': '出典の表示を切り替える',
+    'Marker.Title': '地図上のピン',
+  },
   attributionControl: { compact: true, customAttribution: PARKING_ATTRIBUTION },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');

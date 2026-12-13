@@ -133,6 +133,20 @@ async function ctx(opts = {}) {
   check('JSエラーなし(プライバシー)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 21) 地図のボタンの説明（マウスを載せたときに出る文字・読み上げ）が日本語になっている
+{
+  const { c, p, errors } = await ctx();
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('#map .maplibregl-ctrl-zoom-in');
+  const labels = await p.evaluate(() => {
+    const both = sel => { const e = document.querySelector(sel); return e ? `${e.getAttribute('title')}/${e.getAttribute('aria-label')}` : null; };
+    return { zoomIn: both('#map .maplibregl-ctrl-zoom-in'), zoomOut: both('#map .maplibregl-ctrl-zoom-out'), attrib: both('#map .maplibregl-ctrl-attrib-button'), map: document.querySelector('#map canvas')?.getAttribute('aria-label') };
+  });
+  check('地図のボタンの説明が日本語', labels.zoomIn === '拡大/拡大' && labels.zoomOut === '縮小/縮小' && labels.attrib === '出典の表示を切り替える/出典の表示を切り替える' && labels.map === '地図', JSON.stringify(labels));
+  check('地図に英語の説明が残っていない', (await p.locator('#map [title], #map [aria-label]').evaluateAll(els => els.flatMap(e => [e.getAttribute('title'), e.getAttribute('aria-label')]).filter(t => t && /^[A-Za-z ]+$/.test(t)))).length === 0);
+  check('JSエラーなし(地図の説明)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 2) 位置情報拒否 → タップで指定
 {
   const { c, p, errors } = await ctx({ permissions: [] });
