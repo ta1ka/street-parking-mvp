@@ -12,6 +12,7 @@
     "data:build": "node scripts/build-data.mjs",
     "data:update": "node scripts/fetch-official.mjs && node scripts/build-data.mjs",
     "data:match-jartic": "node scripts/match-jartic.mjs",
+    "data:suspensions": "node scripts/build-suspensions.mjs",
     "data:restrictions": "node scripts/build-restrictions.mjs",
     "test:e2e": "node tests/e2e/mobile-flow.mjs"
   },

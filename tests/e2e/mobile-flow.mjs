@@ -110,6 +110,31 @@ async function ctx(opts = {}) {
   check('JSエラーなし(拒否)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
+// 13) 工事休止（警視庁の公表資料を住所で照合した参考表示）: 台東区上野1丁目10番の付近
+{
+  const { c, p, errors } = await ctx({ geolocation: { latitude: 35.7061, longitude: 139.771729, accuracy: 10 }, permissions: ['geolocation'] });
+  await p.goto(BASE + '?at=2026-12-08T10:00');
+  await p.waitForSelector('body.presearch');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.card.selected');
+  await p.waitForTimeout(500);
+  const t = await p.textContent('#content');
+  check('工事休止の可能性を表示', t.includes('工事で休止している可能性') || t.includes('工事休止?'), t.slice(0, 60));
+  if (!(await p.$('.card.selected .susp'))) await p.locator('.card.compact:has(.susp-b)').first().click();
+  await p.waitForSelector('.card.selected .susp', { timeout: 3000 }).catch(() => {});
+  const note = (await p.textContent('.card.selected .susp').catch(() => '')) ?? '';
+  check('住所・期間・資料へのリンク', note.includes('台東区上野1丁目') && note.includes('12月中旬') && !!(await p.$('.card.selected .susp a[href$=".pdf"]')), note.slice(0, 80));
+  check('工事休止でも判定は変えない（参考扱い）', note.includes('参考') && note.includes('確定できません'));
+  await p.screenshot({ path: `${SHOTS}/16-suspension.png` });
+  await p.goto(BASE + '?at=2026-10-01T10:00');
+  await p.waitForSelector('body.presearch');
+  await p.click('#btn-locate');
+  await p.waitForSelector('.card.selected');
+  await p.waitForTimeout(300);
+  check('期間外は工事休止を出さない', !(await p.$('.susp')) && !(await p.$('.susp-b')));
+  check('JSエラーなし(工事休止)', errors.length === 0, errors.join(' | '));
+  await c.close();
+}
 // 3) 時間外（深夜）
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.6717, longitude: 139.7671 }, permissions: ['geolocation'] });
