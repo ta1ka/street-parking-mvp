@@ -73,7 +73,19 @@ export function ruleActive(r: Restriction, d: DayType, minutes: number): Tri {
 }
 
 export type RState = 'permitted' | 'prohibited' | 'likely_prohibited' | 'one_side' | 'unknown' | 'clear' | 'nodata';
-export interface RResult { state: RState; rules: Restriction[]; partial?: boolean }
+export interface RResult { state: RState; rules: Restriction[]; partial?: boolean; reason?: string }
+
+/**
+ * 駐車可が「0:00〜朝」だけで、前日夜の分（例 19:00〜24:00）が無い指定。
+ * 夜から朝まで続く標識（例 19-9）を0時で切って登録した可能性があり、夕方〜24時は公開データだけでは判断できない。
+ */
+export const NIGHT_GAP_REASON = '公開データの駐車可は0時からのため、この時間は判断できません（標識を確認）';
+function midnightOnlyPermit(r: Restriction): boolean {
+  if (r.kind !== '駐車可' || r.unknown) return false;
+  const ws = r.windows.filter(w => w.from != null && w.to != null);
+  return ws.some(w => w.from === 0 && w.to! < 720) && !ws.some(w => w.to === 1440 || w.to! <= w.from! || w.to === 0);
+}
+
 
 /**
  * 区間の規制（複数）をまとめて判定する。
@@ -94,7 +106,10 @@ export function restrictionAt(rules: Restriction[] | undefined, d: DayType, minu
   if (proOn.length) return { state: 'prohibited', rules: proOn.map(x => x.r) };
   const unk = act.filter(x => x.a == null);
   if (unk.length) return { state: 'unknown', rules: unk.map(x => x.r) };
-  if (permits.length) return { state: 'likely_prohibited', rules: permits.map(x => x.r) };
+  if (permits.length) {
+    if (minutes >= 720 && permits.every(x => midnightOnlyPermit(x.r))) return { state: 'unknown', rules: permits.map(x => x.r), reason: NIGHT_GAP_REASON };
+    return { state: 'likely_prohibited', rules: permits.map(x => x.r) };
+  }
   const one = pros.filter(x => x.a === true);
   if (one.length) return { state: 'one_side', rules: one.map(x => x.r) };
   return { state: 'clear', rules: [] };
