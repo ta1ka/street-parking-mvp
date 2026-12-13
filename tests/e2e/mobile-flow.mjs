@@ -139,7 +139,7 @@ async function ctx(opts = {}) {
 {
   const { c, p, errors } = await ctx({ geolocation: { latitude: 35.7061, longitude: 139.771729, accuracy: 10 }, permissions: ['geolocation'] });
   await p.goto(BASE + '?at=2026-12-08T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.click('#btn-locate');
   await p.waitForSelector('.card.selected');
   await p.waitForTimeout(500);
@@ -152,7 +152,7 @@ async function ctx(opts = {}) {
   check('工事休止でも判定は変えない（参考扱い）', note.includes('参考') && note.includes('確定できません'));
   await p.screenshot({ path: `${SHOTS}/16-suspension.png` });
   await p.goto(BASE + '?at=2026-10-01T10:00');
-  await p.waitForSelector('.intro');
+  await p.waitForSelector('body.presearch');
   await p.click('#btn-locate');
   await p.waitForSelector('.card.selected');
   await p.waitForTimeout(300);
