@@ -1,4 +1,5 @@
-// 下部パネルの高さを変える「つまみ」（スマホ幅だけに出す）。
+// 下部パネルの高さを変える「つまみ」（スマホ幅で、検索したあとに出す。検索前はパネルが中身の高さまで縮むので出さない）。
+// 選んだ高さは CSS の --sheet-size に入れる（style.css で --sheet-h に反映）。
 // 押すと「地図を広く ⇔ 標準」を切り替える。上下に引いて離すと、近い段階（地図を広く・標準・一覧を広く）に合わせる。
 import { SHEET_LABEL, nextSheetSize, snapSheetSize, stepSheetSize, type SheetSize } from '../sheet-size';
 import { $ } from './dom';
@@ -24,7 +25,7 @@ export function initSheetHandle(onResize: () => void) {
 
   const apply = (s: SheetSize) => {
     size = s;
-    root.style.setProperty('--sheet', CSS_HEIGHT[s]);
+    root.style.setProperty('--sheet-size', CSS_HEIGHT[s]);
     handle.dataset.size = s;
     handle.setAttribute('aria-label', `パネルの高さを変える（今: ${SHEET_LABEL[s]}。押すと「${SHEET_LABEL[nextSheetSize(s)]}」にします。上下に引いても変えられます）`);
     onResize();
@@ -46,7 +47,7 @@ export function initSheetHandle(onResize: () => void) {
     const vh = window.innerHeight;
     const max = vh - $('topbar').offsetHeight - 64;
     const h = Math.max(vh * MIN_RATIO, Math.min(max, drag.h + dy));
-    root.style.setProperty('--sheet', `${Math.round(h)}px`);
+    root.style.setProperty('--sheet-size', `${Math.round(h)}px`);
   });
   const endDrag = (e: PointerEvent) => {
     if (!drag) return;

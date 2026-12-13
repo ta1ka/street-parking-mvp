@@ -44,8 +44,12 @@ async function loadData() {
   } catch (e) {
     showNotice(`区間データを読み込めませんでした（${esc((e as Error).message)}）。README の「公式データの更新」で public/data/ を生成してください。`, true);
   }
+  // 読み込みが終わる前に検索地点が決まっていたら（開いてすぐ「現在地から探す」を押した場合など）、ここで候補を出す。
+  // これが無いと、読み込みが終わっても「区間がありません」のままになる
+  recompute();
   render();
   updateMap();
+  if (state.point) fitToResults();
 }
 
 // ---------------------------------------------------------------- 検索
@@ -228,7 +232,7 @@ initPlanPicker({
   new ResizeObserver(sync).observe(topbar);
   sync();
 }
-// 下部パネルの高さを変えるつまみ（スマホ幅）。段階を切り替えたら地図の大きさを合わせる
+// 下部パネルの高さを変えるつまみ（スマホ幅・検索後）。段階を切り替えたら地図の大きさを合わせる
 initSheetHandle(() => map.resize());
 
 // 時刻が進むと判定が変わるので、1分ごとに再判定（判定時刻を固定していない場合）

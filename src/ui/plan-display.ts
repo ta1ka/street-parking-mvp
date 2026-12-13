@@ -30,6 +30,7 @@ export function planWithRestriction(plan: PlanResult, f: SegmentFeature): ShownP
     case 'one_side':
       return { ...plan, headline: '時間外・道路の片側に駐車禁止あり（標識を確認）', note: `${rules}。公開データではどちら側か判別できません` };
     case 'unknown':
+      if (r.reason) return { ...plan, headline: '時間外・駐車できるか不明（標識を確認）', note: `${r.reason}。公開データ: ${rules}` };
       return { ...plan, note: `${plan.note}。公開データの規制は自動判定できません（${rules}）` };
     case 'clear':
       return { ...plan, headline: '時間外・公開データでは駐車禁止の規制なし（標識を確認）', note: '交差点付近など法令による駐車禁止や、データに無い規制があり得ます。停められることを保証するものではありません' };
