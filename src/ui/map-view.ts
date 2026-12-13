@@ -10,6 +10,8 @@ import { toJst } from '../time';
 import { esc } from './dom';
 import { nowDate, state } from './state';
 import { PARKING_ATTRIBUTION, loadBaseStyle } from './basemap';
+import { LINE_COLOR, LINE_COLOR_OTHER } from './line-colors';
+import { LegendControl } from './legend';
 import { mapStatus, planClass, planWithRestriction, restrictionState } from './plan-display';
 
 type SelectHandler = (id: number, o: { fly?: boolean; fromMap?: boolean }) => void;
@@ -28,6 +30,7 @@ export const map = new maplibregl.Map({
   attributionControl: { compact: true, customAttribution: PARKING_ATTRIBUTION },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+map.addControl(new LegendControl(), 'top-left'); // 線の色の意味
 
 // スマホ幅では出典表示が地図の大部分を覆うため、起動時に数秒見せてから「ⓘ」ボタンにたたむ
 // （MapLibre の compact 表示は地図をドラッグするまで開いたままになる）。利用者が自分で開閉したら以後は触らない。
@@ -58,7 +61,8 @@ function addOverlay() {
   map.addLayer({ id: 'seg-line', type: 'line', source: 'segments',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
-      'line-color': ['match', ['get', 'status'], 'open', '#0a8f3c', 'partial', '#d19a00', 'unknown', '#e07b00', 'excluded', '#9ca3af', 'permitted', '#1d6ff2', 'prohibited', '#4b5563', '#9ca3af'],
+      // 色は line-colors.ts（「色の意味」と共通）。時間外・休止日・外した区間はその他の色
+      'line-color': ['match', ['get', 'status'], ...Object.entries(LINE_COLOR).flat(), LINE_COLOR_OTHER] as unknown as maplibregl.ExpressionSpecification,
       'line-width': w(6),
       'line-opacity': ['match', ['get', 'status'], 'excluded', 0.5, 'closed_time', 0.7, 'closed_day', 0.7, 1],
     } });
