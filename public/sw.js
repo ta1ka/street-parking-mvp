@@ -22,7 +22,7 @@ self.addEventListener('activate', event => {
 });
 
 // 画面から「今回読み込んだファイル」を受け取って保存する（初回訪問の直後から圏外で開けるように）。
-// 古いハッシュの assets/ は消す。
+// 一覧は何回かに分けて届くことがある（初回は、読み込みが遅いファイルを後から渡してくる）。
 self.addEventListener('message', event => {
   const d = event.data;
   if (!d || d.type !== 'cache-urls' || !Array.isArray(d.urls)) return;
@@ -38,13 +38,32 @@ self.addEventListener('message', event => {
       if (await cache.match(url.href)) return;
       try { const res = await fetch(url.href, { mode: sameOrigin ? 'same-origin' : 'cors' }); if (res.ok) await cache.put(url.href, res); } catch { /* 取れなければ次回 */ }
     }));
-    const current = new Set(urls.map(u => new URL(u, self.location.href).pathname));
+    // 古いハッシュの assets/ を消す。消すのは「今回読み込んだファイルと名前が同じでハッシュだけ違い、サーバーにもう無い」ものだけ。
+    // 「今回の一覧に無い」だけでは消さない（後から読み込む地図ライブラリや、別のページのファイルまで消えて、圏外で地図が出なくなるため）
+    const latest = new Map();
+    for (const u of urls) { const p = new URL(u, self.location.href).pathname, n = assetName(p); if (n) latest.set(n, p); }
     for (const req of await app.keys()) {
-      const p = new URL(req.url).pathname;
-      if (p.includes('/assets/') && !current.has(p)) await app.delete(req);
+      const p = new URL(req.url).pathname, n = assetName(p);
+      if (n && latest.has(n) && latest.get(n) !== p && await isGone(req.url)) await app.delete(req);
     }
   })());
 });
+
+// assets/名前-ハッシュ(8文字).拡張子 → 「名前.拡張子」。この形でなければ null（消す対象にしない）
+function assetName(pathname) {
+  const m = /\/assets\/(.+)-[\w-]{8}\.(\w+)$/.exec(pathname);
+  return m ? `${m[1]}.${m[2]}` : null;
+}
+
+// サーバーにもう無いファイルか。404/410 のほか、無いパスに画面（HTML）を返すサーバーもあるので、HTML が返れば無いものとみなす。
+// 通信できなかったときは「ある」とみなす（消さない）
+async function isGone(url) {
+  try {
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    if (res.status === 404 || res.status === 410) return true;
+    return res.ok && (res.headers.get('content-type') ?? '').includes('text/html');
+  } catch { return false; }
+}
 
 function isTileHost(url) {
   return url.hostname === 'tiles.openfreemap.org' || url.hostname === 'cyberjapandata.gsi.go.jp';
@@ -66,7 +85,7 @@ self.addEventListener('fetch', event => {
 
 async function networkFirst(req, isPage) {
   const cache = await caches.open(APP);
-  const key = isPage ? new URL('./', self.location.href).href : stripSearch(req.url);
+  const key = isPage ? pageKey(req.url) : stripSearch(req.url);
   const network = fetch(req).then(res => {
     if (res.ok) void cache.put(key, res.clone());
     return res;
@@ -117,3 +136,12 @@ async function trim(cache) {
 }
 
 function stripSearch(u) { const url = new URL(u); url.search = ''; return url.href; }
+// 画面（HTML）はページごとに保存する（?at= などは除く）。トップは ./ と index.html を同じものとして扱う。
+// すべての画面を ./ に保存すると、報告フォームなど別のページを開いたときにトップの保存分が置き換わり、圏外でトップを開くとそのページが出てしまう
+function pageKey(u) {
+  const url = new URL(u);
+  url.search = '';
+  url.hash = '';
+  if (url.pathname.endsWith('/index.html')) url.pathname = url.pathname.slice(0, -'index.html'.length);
+  return url.href;
+}

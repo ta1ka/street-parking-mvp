@@ -28,7 +28,7 @@ function scheduleHtml(f: SegmentFeature): string {
       case 'likely_prohibited': return `<b class="ng">駐車禁止の可能性が高い</b><small>駐車可の指定時間外</small>`;
       case 'permitted': return `<b class="okp">駐車可</b><small>手数料なし・${list}</small>`;
       case 'one_side': return `道路の片側に駐車禁止<small>${list}</small>`;
-      case 'unknown': return `要確認<small>${list}</small>`;
+      case 'unknown': return r.reason ? `<b>不明</b><small>${esc(r.reason)}。${list}</small>` : `要確認<small>${list}</small>`;
       case 'clear': return `公開データでは駐車禁止の規制なし<small>標識を確認</small>`;
       default: return `${OFF0}<small>公開データでは規制を照合できない区間です</small>`;
     }

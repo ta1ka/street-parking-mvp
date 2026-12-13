@@ -177,10 +177,19 @@ describe('時間外の駐車規制（公開データ）', () => {
     const r = [rule({ windows: [{ from: 0, to: 1440, dow: null }] }), rule({ kind: '駐車可', windows: [{ from: 0, to: 540, dow: null }] })];
     expect(restrictionAt(r, WD, 300).state).toBe('permitted');
     expect(restrictionAt(r, WD, 1200).state).toBe('prohibited');
-    const only = [rule({ kind: '駐車可', windows: [{ from: 0, to: 540, dow: null }] })];
-    expect(restrictionAt(only, WD, 1200).state).toBe('likely_prohibited');
-    const sp = restrictionSpans(only, WD, 1140, 1440);
-    expect(sp.map(x => [x.from, x.to, x.state])).toEqual([[1140, 1440, 'likely_prohibited']]);
+    const only = [rule({ kind: '駐車可', windows: [{ from: 1140, to: 540, dow: null }] })];
+    expect(restrictionAt(only, WD, 600).state).toBe('likely_prohibited');
+    // 0時〜朝だけの駐車可: 朝の後は「可能性が高い」、夕方〜24時は判断できない（0時で切られた夜間指定の可能性）
+    const midnight = [rule({ kind: '駐車可', windows: [{ from: 0, to: 540, dow: null }] })];
+    expect(restrictionAt(midnight, WD, 600).state).toBe('likely_prohibited');
+    const u = restrictionAt(midnight, WD, 1200);
+    expect(u.state).toBe('unknown');
+    expect(u.reason).toContain('0時から');
+    const sp = restrictionSpans(midnight, WD, 1140, 1440);
+    expect(sp.map(x => [x.from, x.to, x.state])).toEqual([[1140, 1440, 'unknown']]);
+    // 0時〜朝と夜〜24時の両方がある指定は、その間だけ「可能性が高い」
+    const both = [rule({ kind: '駐車可', windows: [{ from: 0, to: 480, dow: null }, { from: 1200, to: 1440, dow: null }] })];
+    expect(restrictionAt(both, WD, 1170).state).toBe('likely_prohibited');
     const sp2 = restrictionSpans([rule({ kind: '駐車可', windows: [{ from: 1200, to: 1440, dow: null }] })], WD, 1140, 1440);
     expect(sp2.map(x => [x.from, x.to, x.state])).toEqual([[1140, 1200, 'likely_prohibited'], [1200, 1440, 'permitted']]);
   });
