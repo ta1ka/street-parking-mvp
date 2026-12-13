@@ -40,6 +40,8 @@ npm run build && npm run preview &   # 別ターミナルでも可
 npm run test:e2e                     # スマホ幅(390x844)で主要フローと異常系を確認
 ```
 
+プルリクエストを出すと、GitHub Actions（`.github/workflows/ci.yml`）が単体テスト・ビルド・このブラウザテストを自動で実行します。結果は PR の「Checks」に出ます。テストが撮った画面写真は、実行結果のページの Artifacts（`e2e-screenshots`）から7日間ダウンロードできます。
+
 ## GitHub Pages で公開する（友達に試してもらう）
 
 `.github/workflows/pages.yml` で、`main` に push するたびに `dist/` をビルドしてデプロイします（`vite.config.ts` は `base: './'` なのでサブパスでも動きます）。
