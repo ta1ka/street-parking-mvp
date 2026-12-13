@@ -49,6 +49,20 @@ export function formatDistance(m: number): string {
   return `直線約${(m / 1000).toFixed(1)}km`;
 }
 
+/** 直線距離を道のりの目安に直す係数（街路を折れて歩くぶん） */
+export const WALK_DETOUR = 1.3;
+/** 徒歩の速さ（分速80m。不動産広告の「徒歩○分」と同じ基準） */
+export const WALK_M_PER_MIN = 80;
+/** 徒歩の所要時間の目安（分、切り上げ・最低1分）。信号・階段・実際の道のりは考慮しない */
+export function walkMinutes(m: number): number | null {
+  if (!Number.isFinite(m) || m < 0) return null;
+  return Math.max(1, Math.ceil((m * WALK_DETOUR) / WALK_M_PER_MIN));
+}
+export function formatWalk(m: number): string {
+  const min = walkMinutes(m);
+  return min == null ? '' : `徒歩約${min}分`;
+}
+
 /** 区間の線（最長の部分）の中間点。ピン表示用の代表点で、駐車枠の位置ではない */
 export function midpointOfLines(lines: LngLat[][]): LngLat {
   let best: LngLat[] = lines[0];
