@@ -232,9 +232,14 @@ initPlaceSearch(p => {
 });
 // 「車の場所」: 停めた区間を選んで地図をそこへ寄せる
 initParkingTimer(t => {
-  if (!state.features.some(f => f.id === t.segmentId)) return;
-  state.outsideCardId = t.segmentId;
-  selectSegment(t.segmentId, { fromMap: true });
+  const open = (triesLeft: number) => {
+    // 開いてすぐ押されて区間データがまだ無いときは、読み込みが終わるのを少し待つ（最大10秒）
+    if (!state.features.length) { if (triesLeft > 0) setTimeout(open, 250, triesLeft - 1); return; }
+    if (!state.features.some(f => f.id === t.segmentId)) return;
+    state.outsideCardId = t.segmentId;
+    selectSegment(t.segmentId, { fromMap: true });
+  };
+  open(40);
 });
 initPlanPicker({
   onChange: () => refresh(),
