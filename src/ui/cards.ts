@@ -137,6 +137,7 @@ export function cardHtml(c: Candidate | null, f: SegmentFeature, idx: number | n
       <button class="danger" data-full="${f.id}">満車だった</button>
       <button data-fly="${f.id}" class="sm">地図で見る</button>
     </div>
+    ${plan && plan.kind !== 'closed' ? `<div class="btnrow"><button data-park="${f.id}" class="park">🅿️ ここに停めた（最大時間までの残りを表示）</button></div>` : ''}
     <div class="btnrow">
       ${navLinks(nearest).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="nav">${esc(l.label)}</a>`).join('')}
     </div>

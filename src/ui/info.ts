@@ -28,6 +28,7 @@ export function renderInfo() {
       <li>工事休止: 警視庁の<a href="${esc(s.suspensionPage)}" target="_blank" rel="noopener">工事休止関連情報</a>（PDF）の設置場所の住所を、国土地理院の地名検索で地図上の位置にし、近くの区間に「休止している可能性（参考）」として表示しています${suspensionStore.data ? `（${esc(suspensionStore.data.source.pageUpdated)}更新分、${suspensionStore.data.counts.matchedSites}/${suspensionStore.data.counts.sites}か所を照合）` : ''}。緊急工事・警視庁以外の工事・イベント・故障等による休止は含まれません。</li>
       <li>使い方・注意事項は<a href="${esc(s.usagePage)}" target="_blank" rel="noopener">警視庁「使用方法と注意事項」</a>を参照してください。最終的には現地の標識・路面表示に従ってください。</li>
       <li>「満車だった」はこの端末での今回の検索にだけ反映され、他の利用者には共有されません。</li>
+      <li>「ここに停めた」は、押した時刻から区間の最大時間（データに無い場合は指定した停めたい時間）までの残りを表示します（メーター時間が先に終わるときはその時刻まで）。区間No.・時刻・区間上の点をこの端末に保存し、送信しません。画面を閉じている間は知らせないので、確実に知らせてほしいときは「カレンダーに登録」を使ってください。現地の標識・メーターの表示を優先してください。</li>
       <li>位置情報はボタンを押したときだけ取得し、保存・送信しません（外部サイトのリンクを開いた場合は、その検索地点がリンク先に渡ります）。外部に送られる情報の一覧は<a href="privacy.html">プライバシーと外部送信</a>にあります。</li>
     </ul>
     <h3>駅名・住所で探す</h3><ul>
