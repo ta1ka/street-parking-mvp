@@ -102,6 +102,19 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
+// スマホ幅では出典表示が地図の大部分を覆うため、起動時に数秒見せてから「ⓘ」ボタンにたたむ
+// （MapLibre の compact 表示は地図をドラッグするまで開いたままになる）。利用者が自分で開閉したら以後は触らない。
+{
+  const COLLAPSE_AFTER_MS = 5000;
+  let userToggled = false;
+  const attribEl = () => map.getContainer().querySelector<HTMLElement>('.maplibregl-ctrl-attrib.maplibregl-compact');
+  const collapse = () => { if (!userToggled) attribEl()?.classList.remove('maplibregl-compact-show'); };
+  map.getContainer().addEventListener('click', e => {
+    if ((e.target as HTMLElement).closest('.maplibregl-ctrl-attrib-button')) userToggled = true;
+  });
+  map.once('load', () => setTimeout(collapse, COLLAPSE_AFTER_MS));
+}
+
 const EMPTY_FC = { type: 'FeatureCollection' as const, features: [] as never[] };
 let mapReady = false;
 
@@ -155,15 +168,16 @@ map.on('click', (e: maplibregl.MapMouseEvent) => {
 // ---------------------------------------------------------------- データ読み込み
 async function loadData() {
   try {
-    const [seg, meta, hol] = await Promise.all([
+    // 5つとも同時に取りに行く（順番に待つと、そのぶん表示が遅れる）
+    const optional = (url: string) => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const [seg, meta, hol, rs, ov] = await Promise.all([
       fetch('data/segments.geojson').then(r => { if (!r.ok) throw new Error(`segments ${r.status}`); return r.json(); }),
       fetch('data/meta.json').then(r => { if (!r.ok) throw new Error(`meta ${r.status}`); return r.json(); }),
       fetch('data/holidays.json').then(r => (r.ok ? r.json() : { dates: [], coverage: null })),
+      optional('data/restrictions.json'), // 駐車禁止の照合データは任意（無くても動く）
+      optional('data/overrides.json'),    // 利用者の報告をもとにした修正（確認済みのものだけ判定に反映）
     ]);
-    // 駐車禁止の照合データは任意（無くても動く）
-    const rs = await fetch('data/restrictions.json').then(r => (r.ok ? r.json() : null)).catch(() => null);
-    // 利用者の報告をもとにした修正（確認済みのものだけ判定に反映）
-    state.overrides = await fetch('data/overrides.json').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    state.overrides = ov;
     const applied = applyOverrides(seg.features, rs, state.overrides);
     state.restrictions = applied.restrictions;
     state.features = applied.features;
