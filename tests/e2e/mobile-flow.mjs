@@ -240,6 +240,15 @@ async function ctx(opts = {}) {
   await p.click('.legend .lg-toggle');
   await p.keyboard.press('Escape');
   check('色の意味: Esc でも閉じる', await p.isHidden('.legend .lg-panel'));
+  // 地図が低くてパネルを開く余地が無いとき（横向きのスマホなど）は、開いていれば閉じて、ボタンごと出さない
+  await p.click('.legend .lg-toggle');
+  await p.setViewportSize({ width: 390, height: 300 });
+  await p.waitForFunction(() => document.querySelector('.legend').hidden, null, { timeout: 5000 }).catch(() => {});
+  const shortMap = await p.evaluate(() => Math.round(document.getElementById('map').getBoundingClientRect().height));
+  check('色の意味: 地図が低すぎるときは閉じて、ボタンも出さない', (await p.isHidden('.legend .lg-toggle')) && (await p.isHidden('.legend .lg-panel')) && (await p.isVisible('#crosshair')), `地図の高さ ${shortMap}px`);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.waitForFunction(() => !document.querySelector('.legend').hidden, null, { timeout: 5000 }).catch(() => {});
+  check('色の意味: 地図の高さが戻るとボタンも戻る（パネルは閉じたまま）', (await p.isVisible('.legend .lg-toggle')) && (await p.isHidden('.legend .lg-panel')));
   check('JSエラーなし(色の意味)', errors.length === 0, errors.join(' | '));
   await c.close();
 }
